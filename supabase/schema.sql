@@ -22,6 +22,13 @@ create table if not exists public.products (
   updated_at timestamptz not null default now()
 );
 
+create table if not exists public.menu_collection_images (
+  collection_name text primary key,
+  image_url text not null default '',
+  storage_path text not null default '',
+  updated_at timestamptz not null default now()
+);
+
 -- Safe for projects created before collection and sale-price fields were added.
 alter table public.products add column if not exists collection text not null default '';
 alter table public.products add column if not exists compare_at_price numeric(10,2) check (compare_at_price is null or compare_at_price >= 0);
@@ -60,6 +67,7 @@ for each row execute function public.set_product_updated_at();
 
 alter table public.products enable row level security;
 alter table public.menu_admins enable row level security;
+alter table public.menu_collection_images enable row level security;
 
 drop policy if exists "Anyone can view menu products" on public.products;
 create policy "Anyone can view menu products"
@@ -81,6 +89,28 @@ create policy "Menu admins can remove products"
 
 grant select on public.products to anon, authenticated;
 grant insert, update, delete on public.products to authenticated;
+
+drop policy if exists "Anyone can view collection photos" on public.menu_collection_images;
+create policy "Anyone can view collection photos"
+  on public.menu_collection_images for select to anon, authenticated using (true);
+
+drop policy if exists "Menu admins can add collection photos" on public.menu_collection_images;
+create policy "Menu admins can add collection photos"
+  on public.menu_collection_images for insert to authenticated
+  with check (public.is_menu_admin());
+
+drop policy if exists "Menu admins can edit collection photos" on public.menu_collection_images;
+create policy "Menu admins can edit collection photos"
+  on public.menu_collection_images for update to authenticated
+  using (public.is_menu_admin()) with check (public.is_menu_admin());
+
+drop policy if exists "Menu admins can remove collection photos" on public.menu_collection_images;
+create policy "Menu admins can remove collection photos"
+  on public.menu_collection_images for delete to authenticated
+  using (public.is_menu_admin());
+
+grant select on public.menu_collection_images to anon, authenticated;
+grant insert, update, delete on public.menu_collection_images to authenticated;
 
 -- Public menu photos; only signed-in menu admins can upload, replace, or remove them.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)

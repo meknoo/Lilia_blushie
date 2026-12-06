@@ -13,6 +13,9 @@ const supabase=hasConnection?createClient(config.supabaseUrl,config.supabasePubl
 let products=[];
 let editingProductId=null;
 let photoPreviewURL='';
+let collectionPhotos=[];
+let collectionPhotoTableReady=false;
+let collectionPhotoPreviewURL='';
 const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 function brandMarkup(name){const words=(name||'GOOD THINGS').trim().split(/\s+/);const first=words.shift()||'GOOD';const rest=words.join(' ');return `${esc(first)}${rest?` <span>${esc(rest)}</span>`:''}<i>®</i>`}
 const money=value=>{try{return new Intl.NumberFormat(undefined,{style:'currency',currency:config.currency||'USD'}).format(Number(value)||0)}catch{return `${Number(value||0).toFixed(2)} ${config.currency||'USD'}`}};
@@ -63,6 +66,14 @@ else {
   document.querySelector('#cancel-add').addEventListener('click',()=>{document.querySelector('#add-panel').classList.remove('open');resetProductForm();formMessage('')});
   document.querySelector('#product-form').addEventListener('submit',saveProduct);
   document.querySelector('#product-image').addEventListener('change',previewSelectedPhoto);
+  document.querySelector('#collection-photo-form').addEventListener('submit',saveCollectionPhoto);
+  document.querySelector('#collection-photo-name').addEventListener('change',()=>{
+    const input=document.querySelector('#collection-photo-file');input.value='';
+    if(collectionPhotoPreviewURL){URL.revokeObjectURL(collectionPhotoPreviewURL);collectionPhotoPreviewURL=''}
+    showSavedCollectionPhoto();
+  });
+  document.querySelector('#collection-photo-file').addEventListener('change',previewCollectionPhoto);
+  document.querySelector('#remove-collection-photo').addEventListener('click',removeCollectionPhoto);
   const {data:{session}}=await supabase.auth.getSession();
   if(session) await showDashboard(session.user);
 }
@@ -85,6 +96,7 @@ async function showDashboard(user){
   loginPanel.classList.add('admin-hidden');dashboard.classList.remove('admin-hidden');
   document.querySelector('#signed-in').textContent=`Signed in as ${user.email}`;
   await loadProducts();
+  await loadCollectionPhotos();
 }
 async function loadProducts(){
   listStatus.textContent='Loading products…';
@@ -92,6 +104,7 @@ async function loadProducts(){
   if(error){listStatus.textContent=error.message;return}
   products=data||[];listStatus.textContent=products.length?`${products.length} ${products.length===1?'product':'products'} · stock changes appear on the public menu within about 20 seconds.`:'No products yet. Add your first one above.';
   renderProducts();
+  renderCollectionPhotoOptions();
 }
 function renderProducts(){
   const collectionOptions=document.querySelector('#collection-options');
@@ -106,6 +119,90 @@ function renderProducts(){
   }));
   productList.querySelectorAll('.edit-product').forEach(button=>button.addEventListener('click',()=>editProduct(button.closest('.admin-product').dataset.id)));
   productList.querySelectorAll('.delete-product').forEach(button=>button.addEventListener('click',()=>deleteProduct(button.closest('.admin-product').dataset.id)));
+}
+function renderCollectionPhotoOptions(){
+  const select=document.querySelector('#collection-photo-name');
+  if(!select)return;
+  const previous=select.value;
+  const names=[...new Set(products.map(product=>(product.collection||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+  const options=['All Collections',...names];
+  select.innerHTML='<option value="">Choose a collection</option>'+options.map(name=>`<option value="${esc(name)}">${esc(name)}</option>`).join('');
+  select.value=options.includes(previous)?previous:'';
+  if(!select.value&&names.length)select.value=names[0];
+  const disabled=!collectionPhotoTableReady||!select.value;
+  document.querySelector('#collection-photo-file').disabled=disabled;
+  document.querySelector('#save-collection-photo').disabled=disabled;
+  showSavedCollectionPhoto();
+}
+function setCollectionPhotoPreview(url,caption){
+  const preview=document.querySelector('#collection-photo-preview');
+  preview.hidden=!url;
+  document.querySelector('#collection-photo-preview-image').src=url||'';
+  document.querySelector('#collection-photo-preview-caption').textContent=caption||'';
+}
+function showSavedCollectionPhoto(){
+  const name=document.querySelector('#collection-photo-name')?.value||'';
+  const saved=collectionPhotos.find(photo=>photo.collection_name===name);
+  const file=document.querySelector('#collection-photo-file')?.files?.[0];
+  const remove=document.querySelector('#remove-collection-photo');
+  if(remove)remove.disabled=!collectionPhotoTableReady||!saved;
+  if(file&&collectionPhotoPreviewURL){setCollectionPhotoPreview(collectionPhotoPreviewURL,`Selected: ${file.name}`);return}
+  setCollectionPhotoPreview(saved?.image_url||'',saved?.image_url?'Current collection photo · choose another to replace it':'');
+}
+function previewCollectionPhoto(event){
+  const file=event.target.files?.[0];
+  if(collectionPhotoPreviewURL){URL.revokeObjectURL(collectionPhotoPreviewURL);collectionPhotoPreviewURL=''}
+  if(file){collectionPhotoPreviewURL=URL.createObjectURL(file);setCollectionPhotoPreview(collectionPhotoPreviewURL,`Selected: ${file.name}`);return}
+  showSavedCollectionPhoto();
+}
+async function loadCollectionPhotos(){
+  const message=document.querySelector('#collection-photo-status');
+  const {data,error}=await supabase.from('menu_collection_images').select('collection_name,image_url,storage_path').order('collection_name');
+  if(error){
+    collectionPhotoTableReady=false;collectionPhotos=[];
+    message.textContent='Collection photo uploads need one setup step: run supabase/add-collection-photos.sql in your Supabase SQL Editor.';
+    message.className='admin-status error';
+    renderCollectionPhotoOptions();return;
+  }
+  collectionPhotoTableReady=true;collectionPhotos=data||[];
+  message.textContent='Collection photos appear on the public menu automatically.';message.className='admin-status';
+  renderCollectionPhotoOptions();
+}
+async function saveCollectionPhoto(event){
+  event.preventDefault();
+  const name=document.querySelector('#collection-photo-name').value;
+  const file=document.querySelector('#collection-photo-file').files?.[0];
+  const button=document.querySelector('#save-collection-photo');
+  const message=document.querySelector('#collection-photo-status');
+  if(!collectionPhotoTableReady){message.textContent='Run supabase/add-collection-photos.sql in your Supabase SQL Editor before uploading collection photos.';message.className='admin-status error';return}
+  if(!name||!file){message.textContent='Choose a collection and photo first.';message.className='admin-status error';return}
+  if(file.size>5*1024*1024){message.textContent='That image is larger than 5 MB. Please choose a smaller photo.';message.className='admin-status error';return}
+  const previous=collectionPhotos.find(photo=>photo.collection_name===name);
+  button.disabled=true;button.textContent='Saving photo…';message.textContent='Uploading collection photo…';message.className='admin-status';
+  const safeName=file.name.toLowerCase().replace(/[^a-z0-9.-]+/g,'-');
+  const path=`collections/${crypto.randomUUID()}-${safeName}`;
+  const {error:uploadError}=await supabase.storage.from('product-images').upload(path,file,{contentType:file.type,upsert:false});
+  if(uploadError){message.textContent=`Photo upload failed: ${uploadError.message}`;message.className='admin-status error';button.disabled=false;button.textContent='Save collection photo';return}
+  const imageURL=supabase.storage.from('product-images').getPublicUrl(path).data.publicUrl;
+  const {error}=await supabase.from('menu_collection_images').upsert({collection_name:name,image_url:imageURL,storage_path:path,updated_at:new Date().toISOString()},{onConflict:'collection_name'});
+  if(error){await supabase.storage.from('product-images').remove([path]);message.textContent=`Could not save collection photo: ${error.message}`;message.className='admin-status error';button.disabled=false;button.textContent='Save collection photo';return}
+  if(previous?.storage_path)await supabase.storage.from('product-images').remove([previous.storage_path]);
+  if(collectionPhotoPreviewURL){URL.revokeObjectURL(collectionPhotoPreviewURL);collectionPhotoPreviewURL=''}
+  document.querySelector('#collection-photo-file').value='';
+  await loadCollectionPhotos();
+  message.textContent=`${name} photo saved. It will appear on the public menu shortly.`;message.className='admin-status success';
+  button.textContent='Save collection photo';
+}
+async function removeCollectionPhoto(){
+  const name=document.querySelector('#collection-photo-name').value;
+  const photo=collectionPhotos.find(item=>item.collection_name===name);
+  if(!photo||!confirm(`Remove the photo for “${name}”?`))return;
+  const message=document.querySelector('#collection-photo-status');
+  const {error}=await supabase.from('menu_collection_images').delete().eq('collection_name',name);
+  if(error){message.textContent=`Could not remove collection photo: ${error.message}`;message.className='admin-status error';return}
+  if(photo.storage_path)await supabase.storage.from('product-images').remove([photo.storage_path]);
+  await loadCollectionPhotos();
+  message.textContent=`${name} photo removed.`;message.className='admin-status success';
 }
 async function saveProduct(event){
   event.preventDefault();

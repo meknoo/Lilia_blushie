@@ -14,7 +14,7 @@ let products = [];
 let activeCategory = 'all';
 let activeCollection = 'all';
 let searchTerm = '';
-let categoryObserver;
+let collectionImages=new Map();
 
 const demoProducts = [
   {id:'sample-1',name:'Your first product',category:'Blush',collection:'Snow Ballet',description:'Add your product details in the admin page.',price:14.00,image_url:'',stock_status:'available'},
@@ -77,6 +77,8 @@ async function loadProducts() {
     products=[]; renderFilters(); renderProducts(); return;
   }
   products=data||[];
+  const {data:collectionImageData,error:collectionImageError}=await supabase.from('menu_collection_images').select('collection_name,image_url');
+  collectionImages=new Map((collectionImageError?[]:(collectionImageData||[])).map(item=>[item.collection_name,item.image_url]));
   showNotice('');
   renderFilters(); renderProducts();
 }
@@ -98,12 +100,12 @@ function renderFilters() {
       activeCategory=category;renderFilters();renderProducts();return;
     }
     if(category==='all') {
-      activeCategory='all'; updateCategoryButtons();
+      setActiveCategory('all');
       const first=grid.querySelector('.category-section');
       if(first) first.scrollIntoView({behavior:'smooth',block:'start'});
       return;
     }
-    activeCategory=category; updateCategoryButtons();
+    setActiveCategory(category);
     document.getElementById(categoryId(category))?.scrollIntoView({behavior:'smooth',block:'start'});
   }));
   collectionFilters.querySelectorAll('[data-collection]').forEach(button=>button.addEventListener('click',()=>{
@@ -116,8 +118,9 @@ function renderShowcases(categories, collections) {
   const categoryShowcase=document.querySelector('#category-showcase');
   const collectionNames=['All Collections',...collections];
   collectionShowcase.innerHTML=collectionNames.map((name,index)=>{
-    const first=products.find(product=>index>0&&product.collection===name&&product.image_url);
-    const image=first?`<img src="${escapeHTML(first.image_url)}" alt="" loading="lazy">`:'';
+    const first=products.find(product=>(index===0||product.collection===name)&&product.image_url);
+    const imageURL=collectionImages.get(name)||first?.image_url||'';
+    const image=imageURL?`<img src="${escapeHTML(imageURL)}" alt="" loading="lazy">`:'';
     const icon=index===0?'🎀':/snow/i.test(name)?'❄️':/bunny|rabbit|garden/i.test(name)?'🐰':/unicorn|knight/i.test(name)?'🦄':'✦';
     return `<button class="collection-tile" data-showcase-collection="${index===0?'all':escapeHTML(name)}">${image}<span class="tile-wash"></span><span class="tile-icon">${icon}</span><span class="tile-label">${escapeHTML(name)}</span></button>`;
   }).join('');
@@ -135,14 +138,50 @@ function renderShowcases(categories, collections) {
     const category=button.dataset.showcaseCategory;
     if(category==='all') { activeCollection='all';activeCategory='all';renderFilters();renderProducts();grid.scrollIntoView({behavior:'smooth',block:'start'});return; }
     if(activeCollection!=='all') { activeCategory=category;renderFilters();renderProducts(); }
-    else { activeCategory=category;updateCategoryButtons();document.getElementById(categoryId(category))?.scrollIntoView({behavior:'smooth',block:'start'}); }
+    else { setActiveCategory(category);document.getElementById(categoryId(category))?.scrollIntoView({behavior:'smooth',block:'start'}); }
   }));
 }
 
-function updateCategoryButtons() {
+function updateCategoryButtons(reveal=false) {
   filters.querySelectorAll('[data-category]').forEach(button=>button.classList.toggle('active',button.dataset.category===activeCategory));
-  document.querySelectorAll('#category-showcase [data-showcase-category]').forEach(button=>button.classList.toggle('active',button.dataset.showcaseCategory===activeCategory));
+  const showcase=document.querySelector('#category-showcase');
+  showcase.querySelectorAll('[data-showcase-category]').forEach(button=>button.classList.toggle('active',button.dataset.showcaseCategory===activeCategory));
+  if(reveal) {
+    const activeButton=showcase.querySelector(`[data-showcase-category="${CSS.escape(activeCategory)}"]`);
+    if(activeButton) {
+      const containerRect=showcase.getBoundingClientRect();
+      const buttonRect=activeButton.getBoundingClientRect();
+      const left=showcase.scrollLeft+buttonRect.left-containerRect.left-(showcase.clientWidth-activeButton.clientWidth)/2;
+      showcase.scrollTo({left:Math.max(0,left),behavior:'smooth'});
+    }
+  }
 }
+function setActiveCategory(category,reveal=true) {
+  if(activeCategory===category) return;
+  activeCategory=category;
+  updateCategoryButtons(reveal);
+}
+function updateActiveCategoryFromScroll() {
+  if(activeCollection!=='all') return;
+  const sections=[...grid.querySelectorAll('.category-section')];
+  if(!sections.length) { setActiveCategory('all',false); return; }
+  const nav=document.querySelector('.shop-nav');
+  const marker=(nav?.getBoundingClientRect().bottom||0)+12;
+  let current='all';
+  for(const section of sections) {
+    if(section.getBoundingClientRect().top<=marker) current=section.dataset.category;
+    else break;
+  }
+  setActiveCategory(current,true);
+}
+let scrollSpyPending=false;
+function scheduleScrollSpy() {
+  if(scrollSpyPending) return;
+  scrollSpyPending=true;
+  requestAnimationFrame(()=>{scrollSpyPending=false;updateActiveCategoryFromScroll()});
+}
+window.addEventListener('scroll',scheduleScrollSpy,{passive:true});
+window.addEventListener('resize',scheduleScrollSpy);
 
 function renderProducts() {
   const visible=matchingProducts();
@@ -179,14 +218,7 @@ function renderProducts() {
   if(isEmpty) emptyState.querySelector('h3').textContent=products.length?'No products match those filters.':'Nothing on this shelf yet.';
   if(isEmpty) emptyState.querySelector('p').textContent=products.length?'Try another name or collection.':'Check back soon for the first drop.';
 
-  categoryObserver?.disconnect();
-  if(activeCollection==='all'&&'IntersectionObserver' in window) {
-    categoryObserver=new IntersectionObserver(entries=>{
-      const current=entries.filter(entry=>entry.isIntersecting).sort((a,b)=>a.boundingClientRect.top-b.boundingClientRect.top)[0];
-      if(current) { activeCategory=current.target.dataset.category; updateCategoryButtons(); }
-    },{rootMargin:'-150px 0px -65% 0px',threshold:0});
-    grid.querySelectorAll('.category-section').forEach(section=>categoryObserver.observe(section));
-  }
+  requestAnimationFrame(updateActiveCategoryFromScroll);
 }
 
 document.querySelector('[data-show-collections]').addEventListener('click',()=>document.querySelector('#collection-showcase [data-showcase-collection="all"]')?.click());
