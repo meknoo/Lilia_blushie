@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Lilia Blushie · Product Menu</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600;700&family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="site-head"><a class="wordmark" href="./">Lilia <span>Blushie</span><i>®</i></a><a class="admin-link" href="admin.html">SHOP ADMIN <span>↗</span></a></header>
+  <main>
+    <section class="intro"><div class="intro-copy"><p class="kicker"><span class="live-dot"></span> BEAUTY · MAKEUP · LITTLE LUXURIES</p><h1 id="shop-name">Lilia Blushie</h1><div class="intro-bottom"><p id="tagline">Soft touch sweet blush.</p><div class="intro-sticker" aria-hidden="true"><span>BLUSH<br>& GLOW</span><b>✳</b></div></div></div><div class="intro-side"><label class="search-wrap"><span>⌕</span><input id="search" type="search" placeholder="Search products" aria-label="Search products"></label></div><img class="page-info-screenshot" src="assets/lilia-blushie-profile.png" alt="Lilia Blushie Instagram profile with its Flower Knows cosmetics, location, and cash on delivery information"></section>
+    <section class="discovery" aria-label="Shop categories and collections">
+      <div class="discovery-title"><h2>✦ Shop by Collection</h2><button class="view-all" data-show-collections>View all ›</button></div>
+      <nav id="collection-showcase" class="collection-showcase" aria-label="Shop by collection"></nav>
+    </section>
+    <div class="shop-nav" aria-label="Shop navigation"><p class="shop-nav-title">✦ Shop by Category</p><nav id="category-showcase" class="category-showcase" aria-label="Product categories"></nav></div>
+    <div class="browse-by">
+      <section class="browse-group"><p class="kicker">BROWSE BY PRODUCT TYPE</p><nav id="filters" class="filters" aria-label="Product categories"></nav></section>
+      <section class="browse-group"><p class="kicker">BROWSE BY COLLECTION</p><nav id="collection-filters" class="filters collection-filters" aria-label="Product collections"></nav></section>
+    </div>
+    <section id="active-filter-heading" class="active-filter-heading" aria-live="polite" hidden><span></span></section>
+    <div id="notice" class="notice" hidden></div>
+    <section id="product-grid" class="product-grid" aria-live="polite"></section>
+    <section id="empty-state" class="empty-state" hidden><span>✳</span><h3>Nothing on this shelf yet.</h3><p>Check back soon for the first drop.</p></section>
+  </main>
+  <footer class="site-footer"><span>SOFT TOUCH · SWEET BLUSH.</span><span>SHOP SMALL · SHOP HAPPY</span><a href="admin.html">MANAGE PRODUCTS ↗</a></footer>
+  <script type="module" src="menu.js"></script>
+</body>
+</html>

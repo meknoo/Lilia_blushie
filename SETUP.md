@@ -1,0 +1,64 @@
+# Connect the menu to Supabase
+
+The site is a static front end hosted on Vercel. Supabase stores products and photos. The public page reads the shared product list; the private admin page signs in and changes it. Stock changes are saved to Supabase and visitor pages refresh within about 20 seconds. Products have separate product types and collections, and you can optionally set an original price to show a sale. Product and stock edits do not require a GitHub commit or Vercel deployment.
+
+## 1. Create a Supabase project
+
+1. Create a project in your Supabase account.
+2. In **Project Settings → API**, copy the **Project URL** and **Publishable key** (older projects may call this the `anon` key).
+3. Keep the `service_role` or secret key private. Never put it in website files.
+
+## 2. Create the database and photo bucket
+
+1. In Supabase, open **SQL Editor → New query**.
+2. Open `supabase/schema.sql` from this folder, copy all of it into the query, and run it.
+3. This creates the products table, access policies, admin check, and public product-photo bucket. Visitors can read products; only user IDs you add as menu admins can change products or upload photos.
+
+If you already ran an earlier version of the setup SQL, run `supabase/add-collection-and-sale-price.sql` and `supabase/add-product-code.sql` in separate SQL Editor queries. These add the optional collection, sale-price, and product-code fields without deleting existing products.
+
+## 3. Create your admin login
+
+1. In Supabase, open **Authentication → Users → Add user** and create your email/password login. Turn off email confirmation for this account if Supabase asks and you want password sign-in to work immediately.
+2. Copy that user's UUID from the Users list.
+3. In **SQL Editor**, run this statement with your own UUID substituted:
+
+```sql
+insert into public.menu_admins (user_id)
+values ('PASTE-YOUR-USER-UUID-HERE');
+```
+
+Only add people you trust to this table. They can manage all products and photos.
+
+## 4. Connect the website
+
+Open `config.js` and fill in the values from Project Settings → API:
+
+```js
+export const config = {
+  supabaseUrl: "https://YOUR-PROJECT.supabase.co",
+  supabasePublishableKey: "YOUR-PUBLISHABLE-KEY",
+  shopName: "Lilia Blushie",
+  tagline: "Your short message here.",
+  currency: "USD"
+};
+```
+
+The URL and publishable/anon key are intended for browser use. The database security policies protect edits. Do not use the secret or service role key here.
+
+## 5. Preview locally
+
+From this folder, start a local web server:
+
+```sh
+python3 -m http.server 8000
+```
+
+Then open `http://localhost:8000` for the menu and `http://localhost:8000/admin.html` for stock management. Stop the server with **Control+C** in Terminal.
+
+If the site is not connected yet, the public menu displays sample products in preview mode. The admin page will explain that it needs a Supabase connection.
+
+## 6. Publish on Vercel
+
+Push this folder to the GitHub repository connected to Vercel. Commit the site files including `config.js` (it contains only the public Supabase URL/key, never the secret key). Vercel automatically deploys commits to the connected production branch. After the first deploy, use the Vercel URL to visit the menu and add `/admin.html` for the admin login.
+
+After that, normal menu updates happen in the admin page: sign in, change availability, or add/edit a product. Product codes are optional; enter the item code (for example, `2000469`) and it will appear on the public product card for customers to quote. Those updates go straight to Supabase, so there is no code edit, GitHub commit, or Vercel redeploy for product/stock changes.

@@ -1,0 +1,10 @@
+GOOD THINGS · DIGITAL MENU
+
+Public storefront: index.html
+Private product and stock manager: admin.html
+Supabase database and security setup: supabase/schema.sql
+Step-by-step setup and publishing: SETUP.md
+
+The public menu shows product photos, regular and sale prices, separate product-type and collection filters, search, and stock labels over the image. Admins can add products, upload photos, edit product details, change availability, and remove products. Shared changes are stored in Supabase; visitors see them within about 20 seconds without a code redeploy.
+
+Before setup, the public page shows sample products in preview mode. Follow SETUP.md to connect a Supabase project and create the admin account. Run locally using `python3 -m http.server 8000` from this folder, then visit http://localhost:8000.

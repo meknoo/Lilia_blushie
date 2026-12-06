@@ -1,0 +1,200 @@
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { config } from './config.js';
+
+const grid = document.querySelector('#product-grid');
+const filters = document.querySelector('#filters');
+const collectionFilters = document.querySelector('#collection-filters');
+const searchInput = document.querySelector('#search');
+const notice = document.querySelector('#notice');
+const emptyState = document.querySelector('#empty-state');
+const activeHeading = document.querySelector('#active-filter-heading');
+const hasConnection = Boolean(config.supabaseUrl && config.supabasePublishableKey);
+const supabase = hasConnection ? createClient(config.supabaseUrl, config.supabasePublishableKey) : null;
+let products = [];
+let activeCategory = 'all';
+let activeCollection = 'all';
+let searchTerm = '';
+let categoryObserver;
+
+const demoProducts = [
+  {id:'sample-1',name:'Your first product',category:'Blush',collection:'Snow Ballet',description:'Add your product details in the admin page.',price:14.00,image_url:'',stock_status:'available'},
+  {id:'sample-2',name:'Snow Ballet Eyeshadow',category:'Eyeshadow',collection:'Snow Ballet',description:'',price:15.00,compare_at_price:35.00,image_url:'',stock_status:'available'},
+  {id:'sample-3',name:'A lovely little extra',category:'Powder',collection:'Bunny Garden',description:'Use the admin page to add your own items.',price:9.00,image_url:'',stock_status:'available'},
+  {id:'sample-4',name:'The special one',category:'Eyebrow',collection:'Unicorn',description:'The sample names and prices are just examples.',price:22.00,image_url:'',stock_status:'unavailable'}
+];
+
+function escapeHTML(value='') { return String(value).replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char])); }
+function formatPrice(value) {
+  try { return new Intl.NumberFormat(undefined,{style:'currency',currency:config.currency||'USD'}).format(Number(value)||0); }
+  catch { return `${config.currency||'$'} ${Number(value||0).toFixed(2)}`; }
+}
+function displayStatus(status) { return status === 'out' ? 'Out of stock' : 'Unavailable'; }
+function brandMarkup(name) {
+  const words=(name||'GOOD THINGS').trim().split(/\s+/);
+  const first=words.shift()||'GOOD';
+  const rest=words.join(' ');
+  return `${escapeHTML(first)}${rest?` <span>${escapeHTML(rest)}</span>`:''}<i>®</i>`;
+}
+function showNotice(message, demo=false) {
+  notice.hidden = !message;
+  notice.textContent = message;
+  notice.classList.toggle('demo-notice', demo);
+}
+function normalizeCategory(category) {
+  return String(category||'Products').trim().replace(/\s+/g,' ').toLocaleLowerCase();
+}
+function categoryLabel(category) {
+  const label=String(category||'Products').trim().replace(/\s+/g,' ').toLocaleLowerCase();
+  return label.charAt(0).toLocaleUpperCase()+label.slice(1);
+}
+function categoryId(category) { return `category-${encodeURIComponent(normalizeCategory(category))}`; }
+function availableProducts() {
+  return products.filter(product=>{
+    const matchesCollection=activeCollection==='all'||(product.collection||'')===activeCollection;
+    const text=`${product.name} ${product.product_code||''} ${product.category} ${product.collection||''} ${product.description}`.toLowerCase();
+    return matchesCollection&&text.includes(searchTerm);
+  });
+}
+function matchingProducts() {
+  return availableProducts().filter(product=>activeCollection==='all'||activeCategory==='all'||normalizeCategory(product.category)===activeCategory);
+}
+
+async function loadProducts() {
+  if (!supabase) {
+    products = demoProducts;
+    showNotice('Preview mode: connect Supabase to publish your own products and share stock updates with visitors.', true);
+    renderFilters(); renderProducts(); return;
+  }
+  const baseColumns='id,name,category,collection,description,price,compare_at_price,image_url,stock_status,display_order,updated_at';
+  let {data,error} = await supabase.from('products').select(`${baseColumns},product_code`).order('display_order').order('name');
+  if (error&&/product_code/i.test(error.message||'')&&/(does not exist|schema cache|column)/i.test(error.message||'')) {
+    const fallback=await supabase.from('products').select(baseColumns).order('display_order').order('name');
+    data=fallback.data?.map(product=>({...product,product_code:''}));
+    error=fallback.error;
+  }
+  if (error) {
+    showNotice(`Could not load the menu. ${error.message}`);
+    products=[]; renderFilters(); renderProducts(); return;
+  }
+  products=data||[];
+  showNotice('');
+  renderFilters(); renderProducts();
+}
+
+function renderFilters() {
+  const visibleProducts=availableProducts();
+  const categories=[...new Set(visibleProducts.map(p=>normalizeCategory(p.category)).filter(Boolean))];
+  const collections=[...new Set(products.map(p=>(p.collection||'').trim()).filter(Boolean))].sort();
+  if(activeCategory!=='all'&&!categories.includes(activeCategory)) activeCategory='all';
+  if(activeCollection!=='all'&&!collections.includes(activeCollection)) activeCollection='all';
+  filters.innerHTML=`<button class="filter ${activeCategory==='all'?'active':''}" data-category="all">All types</button>`+categories.map(category=>`<button class="filter ${activeCategory===category?'active':''}" data-category="${escapeHTML(category)}">${escapeHTML(categoryLabel(category))}</button>`).join('');
+  collectionFilters.innerHTML=collections.length
+    ? `<button class="filter ${activeCollection==='all'?'active':''}" data-collection="all">All collections</button>`+collections.map(collection=>`<button class="filter ${activeCollection===collection?'active':''}" data-collection="${escapeHTML(collection)}">${escapeHTML(collection)}</button>`).join('')
+    : '<span class="filter-hint">Collections will appear here when you assign one to a product.</span>';
+  renderShowcases(categories, collections);
+  filters.querySelectorAll('[data-category]').forEach(button=>button.addEventListener('click',()=>{
+    const category=button.dataset.category;
+    if(activeCollection!=='all') {
+      activeCategory=category;renderFilters();renderProducts();return;
+    }
+    if(category==='all') {
+      activeCategory='all'; updateCategoryButtons();
+      const first=grid.querySelector('.category-section');
+      if(first) first.scrollIntoView({behavior:'smooth',block:'start'});
+      return;
+    }
+    activeCategory=category; updateCategoryButtons();
+    document.getElementById(categoryId(category))?.scrollIntoView({behavior:'smooth',block:'start'});
+  }));
+  collectionFilters.querySelectorAll('[data-collection]').forEach(button=>button.addEventListener('click',()=>{
+    activeCollection=button.dataset.collection;activeCategory='all';renderFilters();renderProducts();
+  }));
+}
+
+function renderShowcases(categories, collections) {
+  const collectionShowcase=document.querySelector('#collection-showcase');
+  const categoryShowcase=document.querySelector('#category-showcase');
+  const collectionNames=['All Collections',...collections];
+  collectionShowcase.innerHTML=collectionNames.map((name,index)=>{
+    const first=products.find(product=>index>0&&product.collection===name&&product.image_url);
+    const image=first?`<img src="${escapeHTML(first.image_url)}" alt="" loading="lazy">`:'';
+    const icon=index===0?'🎀':/snow/i.test(name)?'❄️':/bunny|rabbit|garden/i.test(name)?'🐰':/unicorn|knight/i.test(name)?'🦄':'✦';
+    return `<button class="collection-tile" data-showcase-collection="${index===0?'all':escapeHTML(name)}">${image}<span class="tile-wash"></span><span class="tile-icon">${icon}</span><span class="tile-label">${escapeHTML(name)}</span></button>`;
+  }).join('');
+  const categoryNames=['All Product',...categories];
+  categoryShowcase.innerHTML=categoryNames.map((name,index)=>{
+    const value=index===0?'all':normalizeCategory(name);
+    const label=index===0?name:categoryLabel(name);
+    return `<button class="category-tile ${activeCategory===value?'active':''}" data-showcase-category="${escapeHTML(value)}">${escapeHTML(label)}</button>`;
+  }).join('');
+  collectionShowcase.querySelectorAll('[data-showcase-collection]').forEach(button=>button.addEventListener('click',()=>{
+    activeCollection=button.dataset.showcaseCollection;activeCategory='all';renderFilters();renderProducts();
+    grid.scrollIntoView({behavior:'smooth',block:'start'});
+  }));
+  categoryShowcase.querySelectorAll('[data-showcase-category]').forEach(button=>button.addEventListener('click',()=>{
+    const category=button.dataset.showcaseCategory;
+    if(category==='all') { activeCollection='all';activeCategory='all';renderFilters();renderProducts();grid.scrollIntoView({behavior:'smooth',block:'start'});return; }
+    if(activeCollection!=='all') { activeCategory=category;renderFilters();renderProducts(); }
+    else { activeCategory=category;updateCategoryButtons();document.getElementById(categoryId(category))?.scrollIntoView({behavior:'smooth',block:'start'}); }
+  }));
+}
+
+function updateCategoryButtons() {
+  filters.querySelectorAll('[data-category]').forEach(button=>button.classList.toggle('active',button.dataset.category===activeCategory));
+  document.querySelectorAll('#category-showcase [data-showcase-category]').forEach(button=>button.classList.toggle('active',button.dataset.showcaseCategory===activeCategory));
+}
+
+function renderProducts() {
+  const visible=matchingProducts();
+  if(activeCollection!=='all') {
+    activeHeading.hidden=false;
+    activeHeading.querySelector('span').textContent=activeCollection;
+    activeHeading.setAttribute('aria-label',`Showing all matching items in ${activeCollection}`);
+  } else activeHeading.hidden=true;
+
+  let photoIndex=0;
+  const renderCard=p=>{
+      const index=photoIndex++;
+      const pic=p.image_url?`<img src="${escapeHTML(p.image_url)}" alt="${escapeHTML(p.name)}" loading="lazy">`:`<div class="photo-placeholder ${['','alt','third'][index%3]}">${['✳','G','+'][index%3]}</div>`;
+      const isUnavailable=p.stock_status==='out'||p.stock_status==='unavailable';
+      const salePrice=Number(p.price)||0;
+      const originalPrice=Number(p.compare_at_price)||0;
+      const hasSale=originalPrice>salePrice;
+      const priceMarkup=hasSale?`<span class="price-stack"><s class="original-price">${formatPrice(originalPrice)}</s><strong class="sale-price">${formatPrice(salePrice)}</strong></span>`:`<span class="product-price">${formatPrice(salePrice)}</span>`;
+      return `<article class="product-card" data-status="${escapeHTML(p.stock_status)}"><div class="product-photo">${pic}${isUnavailable?`<div class="status-overlay"><span>${displayStatus(p.stock_status)}</span></div>`:''}</div><div class="product-meta"><h3 class="product-name">${escapeHTML(p.name)}</h3>${p.product_code?.trim()?`<p class="product-code">CODE: ${escapeHTML(p.product_code.trim())}</p>`:''}<div class="product-card-prices">${priceMarkup}</div>${p.description?.trim()?`<p class="product-description">${escapeHTML(p.description.trim())}</p>`:''}</div></article>`;
+  };
+  if(activeCollection!=='all') {
+    const cards=visible.map(renderCard).join('');
+    grid.innerHTML=`<div class="product-grid category-products collection-products">${cards}</div>`;
+  } else {
+    const categories=[...new Set(visible.map(p=>normalizeCategory(p.category)).filter(Boolean))];
+    grid.innerHTML=categories.map(category=>{
+      const cards=visible.filter(p=>normalizeCategory(p.category)===category).map(renderCard).join('');
+      return `<section class="category-section" id="${categoryId(category)}" data-category="${escapeHTML(category)}"><h2 class="category-heading"><span>${escapeHTML(categoryLabel(category))}</span></h2><div class="product-grid category-products">${cards}</div></section>`;
+    }).join('');
+  }
+
+  const isEmpty=!visible.length;
+  emptyState.hidden=!isEmpty;
+  if(isEmpty) emptyState.querySelector('h3').textContent=products.length?'No products match those filters.':'Nothing on this shelf yet.';
+  if(isEmpty) emptyState.querySelector('p').textContent=products.length?'Try another name or collection.':'Check back soon for the first drop.';
+
+  categoryObserver?.disconnect();
+  if(activeCollection==='all'&&'IntersectionObserver' in window) {
+    categoryObserver=new IntersectionObserver(entries=>{
+      const current=entries.filter(entry=>entry.isIntersecting).sort((a,b)=>a.boundingClientRect.top-b.boundingClientRect.top)[0];
+      if(current) { activeCategory=current.target.dataset.category; updateCategoryButtons(); }
+    },{rootMargin:'-150px 0px -65% 0px',threshold:0});
+    grid.querySelectorAll('.category-section').forEach(section=>categoryObserver.observe(section));
+  }
+}
+
+document.querySelector('[data-show-collections]').addEventListener('click',()=>document.querySelector('#collection-showcase [data-showcase-collection="all"]')?.click());
+searchInput.addEventListener('input',()=>{searchTerm=searchInput.value.trim().toLowerCase();renderFilters();renderProducts()});
+document.title=`${config.shopName||'GOOD THINGS'} · Product Menu`;
+document.querySelector('#shop-name').textContent=config.shopName||'GOOD THINGS';
+document.querySelector('#tagline').textContent=config.tagline||'A little something lovely, picked just for you.';
+document.querySelector('.wordmark').innerHTML=brandMarkup(config.shopName);
+loadProducts();
+// Stock and product edits made in Admin appear on visitor pages within 20 seconds.
+if(supabase) setInterval(loadProducts,20000);

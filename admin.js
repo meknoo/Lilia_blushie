@@ -1,0 +1,195 @@
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { config } from './config.js';
+
+const setupNotice=document.querySelector('#setup-notice');
+const loginPanel=document.querySelector('#login-panel');
+const dashboard=document.querySelector('#dashboard');
+const loginStatus=document.querySelector('#login-status');
+const formStatus=document.querySelector('#form-status');
+const listStatus=document.querySelector('#list-status');
+const productList=document.querySelector('#product-list');
+const hasConnection=Boolean(config.supabaseUrl&&config.supabasePublishableKey);
+const supabase=hasConnection?createClient(config.supabaseUrl,config.supabasePublishableKey):null;
+let products=[];
+let editingProductId=null;
+let photoPreviewURL='';
+const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+function brandMarkup(name){const words=(name||'GOOD THINGS').trim().split(/\s+/);const first=words.shift()||'GOOD';const rest=words.join(' ');return `${esc(first)}${rest?` <span>${esc(rest)}</span>`:''}<i>®</i>`}
+const money=value=>{try{return new Intl.NumberFormat(undefined,{style:'currency',currency:config.currency||'USD'}).format(Number(value)||0)}catch{return `${Number(value||0).toFixed(2)} ${config.currency||'USD'}`}};
+document.title=`${config.shopName||'GOOD THINGS'} · Menu Admin`;
+document.querySelector('.wordmark').innerHTML=brandMarkup(config.shopName);
+function status(text,kind=''){loginStatus.textContent=text;loginStatus.className=`admin-status ${kind}`}
+function formMessage(text,kind=''){formStatus.textContent=text;formStatus.className=`admin-status ${kind}`}
+function setPhotoPreview(url,caption){
+  const preview=document.querySelector('#current-photo-preview');
+  preview.hidden=!url;
+  document.querySelector('#current-photo-image').src=url||'';
+  document.querySelector('#current-photo-caption').textContent=caption||'';
+}
+function previewSelectedPhoto(event){
+  const file=event.target.files?.[0];
+  if(photoPreviewURL){URL.revokeObjectURL(photoPreviewURL);photoPreviewURL=''}
+  if(file){photoPreviewURL=URL.createObjectURL(file);setPhotoPreview(photoPreviewURL,`Selected: ${file.name}`);return}
+  const product=products.find(item=>item.id===editingProductId);
+  setPhotoPreview(product?.image_url||'',product?.image_url?'Current photo · choose a new one to replace it':'');
+}
+function resetProductForm(){
+  if(photoPreviewURL){URL.revokeObjectURL(photoPreviewURL);photoPreviewURL=''}
+  editingProductId=null;
+  document.querySelector('#product-form').reset();
+  formMessage('');
+  document.querySelector('#product-form-title').textContent='Add a product';
+  document.querySelector('#save-product').textContent='Save product';
+  document.querySelector('#cancel-add').textContent='Cancel';
+  document.querySelector('#photo-help').textContent='Choose a photo for this product.';
+  setPhotoPreview('','');
+}
+
+if(!hasConnection){setupNotice.classList.remove('admin-hidden');setupNotice.innerHTML='This admin page is ready, but it is not connected to a database yet. Follow <b>SETUP.md</b> to create your Supabase project, run the included database script, and add its Project URL and Publishable key to <b>config.js</b>.';document.querySelector('#login-button').disabled=true;status('Connect Supabase to enable sign-in.');}
+else {
+  document.querySelector('#currency-label').textContent=config.currency||'USD';
+  document.querySelector('#login-button').addEventListener('click',signIn);
+  document.querySelector('#password').addEventListener('keydown',event=>{if(event.key==='Enter')signIn()});
+  document.querySelector('#logout-button').addEventListener('click',async()=>{await supabase.auth.signOut();showLogin();});
+  document.querySelector('#add-toggle').addEventListener('click',()=>{
+    if(editingProductId){
+      resetProductForm();
+      document.querySelector('#add-panel').classList.add('open');
+      document.querySelector('#add-panel').scrollIntoView({behavior:'smooth',block:'start'});
+      return;
+    }
+    document.querySelector('#add-panel').classList.toggle('open');
+  });
+  document.querySelector('#cancel-add').addEventListener('click',()=>{document.querySelector('#add-panel').classList.remove('open');resetProductForm();formMessage('')});
+  document.querySelector('#product-form').addEventListener('submit',saveProduct);
+  document.querySelector('#product-image').addEventListener('change',previewSelectedPhoto);
+  const {data:{session}}=await supabase.auth.getSession();
+  if(session) await showDashboard(session.user);
+}
+
+async function signIn(){
+  const email=document.querySelector('#email').value.trim();
+  const password=document.querySelector('#password').value;
+  if(!email||!password){status('Enter the email and password for your admin account.','error');return}
+  const button=document.querySelector('#login-button');button.disabled=true;status('Signing in…');
+  const {data,error}=await supabase.auth.signInWithPassword({email,password});button.disabled=false;
+  if(error){status(error.message,'error');return}
+  const {data:isAdmin,error:adminError}=await supabase.rpc('is_menu_admin');
+  if(adminError||!isAdmin){await supabase.auth.signOut();status('This account does not have menu admin access yet. Add its user ID to the menu_admins table using SETUP.md.','error');return}
+  await showDashboard(data.user);
+}
+function showLogin(){dashboard.classList.add('admin-hidden');loginPanel.classList.remove('admin-hidden');status('')}
+async function showDashboard(user){
+  const {data:isAdmin,error}=await supabase.rpc('is_menu_admin');
+  if(error||!isAdmin){await supabase.auth.signOut();showLogin();status('This account does not have menu admin access. Check the menu_admins setup step.','error');return}
+  loginPanel.classList.add('admin-hidden');dashboard.classList.remove('admin-hidden');
+  document.querySelector('#signed-in').textContent=`Signed in as ${user.email}`;
+  await loadProducts();
+}
+async function loadProducts(){
+  listStatus.textContent='Loading products…';
+  const {data,error}=await supabase.from('products').select('*').order('display_order').order('name');
+  if(error){listStatus.textContent=error.message;return}
+  products=data||[];listStatus.textContent=products.length?`${products.length} ${products.length===1?'product':'products'} · stock changes appear on the public menu within about 20 seconds.`:'No products yet. Add your first one above.';
+  renderProducts();
+}
+function renderProducts(){
+  const collectionOptions=document.querySelector('#collection-options');
+  if(collectionOptions) collectionOptions.innerHTML=[...new Set(products.map(p=>(p.collection||'').trim()).filter(Boolean))].sort().map(name=>`<option value="${esc(name)}"></option>`).join('');
+  productList.innerHTML=products.map(p=>`<article class="admin-product" data-id="${p.id}"><img class="admin-thumb" src="${esc(p.image_url||'')}" alt="" onerror="this.classList.add('image-load-failed')"><div><div class="admin-product-name">${esc(p.name)}</div><div class="admin-product-sub">${p.product_code?`CODE ${esc(p.product_code)} · `:''}${esc(p.category||'Products')}${p.collection?` · ${esc(p.collection)}`:''}</div></div><select class="stock-select" aria-label="Availability for ${esc(p.name)}"><option value="available" ${p.stock_status==='available'?'selected':''}>Available</option><option value="out" ${p.stock_status==='out'?'selected':''}>Out of stock</option><option value="unavailable" ${p.stock_status==='unavailable'?'selected':''}>Unavailable</option></select><span class="admin-price">${Number(p.compare_at_price)>Number(p.price)?`<s>${money(p.compare_at_price)}</s><br><strong>${money(p.price)}</strong>`:money(p.price)}</span><div class="admin-actions admin-product-actions"><button class="admin-button secondary edit-product" type="button">Edit</button><button class="admin-button danger delete-product" type="button">Delete</button></div></article>`).join('');
+  productList.querySelectorAll('.stock-select').forEach(select=>select.addEventListener('change',async event=>{
+    const id=event.target.closest('.admin-product').dataset.id;event.target.disabled=true;
+    const {error}=await supabase.from('products').update({stock_status:event.target.value}).eq('id',id);
+    event.target.disabled=false;
+    if(error){listStatus.textContent=`Could not update stock: ${error.message}`;await loadProducts();return}
+    listStatus.textContent='Availability saved. The public menu will refresh within about 20 seconds.';
+  }));
+  productList.querySelectorAll('.edit-product').forEach(button=>button.addEventListener('click',()=>editProduct(button.closest('.admin-product').dataset.id)));
+  productList.querySelectorAll('.delete-product').forEach(button=>button.addEventListener('click',()=>deleteProduct(button.closest('.admin-product').dataset.id)));
+}
+async function saveProduct(event){
+  event.preventDefault();
+  const form=event.currentTarget;
+  const button=document.querySelector('#save-product');
+  const values=new FormData(form);
+  const productBeingEdited=products.find(item=>item.id===editingProductId);
+  button.disabled=true;
+  button.textContent=productBeingEdited?'Saving changes…':'Saving…';
+  formMessage(productBeingEdited?'Saving product changes…':'Saving product…');
+  let imageURL=productBeingEdited?.image_url||'';
+  const file=values.get('image');
+  if(file&&file.size){
+    if(file.size>5*1024*1024){
+      formMessage('That image is larger than 5 MB. Please choose a smaller photo.','error');
+      button.disabled=false;button.textContent=productBeingEdited?'Save changes':'Save product';return;
+    }
+    const safeName=file.name.toLowerCase().replace(/[^a-z0-9.-]+/g,'-');
+    const path=`${crypto.randomUUID()}-${safeName}`;
+    const {error:uploadError}=await supabase.storage.from('product-images').upload(path,file,{contentType:file.type,upsert:false});
+    if(uploadError){
+      formMessage(`Photo upload failed: ${uploadError.message}`,'error');
+      button.disabled=false;button.textContent=productBeingEdited?'Save changes':'Save product';return;
+    }
+    imageURL=supabase.storage.from('product-images').getPublicUrl(path).data.publicUrl;
+  }
+  const record={
+    name:String(values.get('name')).trim(),
+    category:String(values.get('category')||'Products').trim()||'Products',
+    collection:String(values.get('collection')||'').trim(),
+    description:String(values.get('description')||'').trim(),
+    price:Number(values.get('price')),
+    compare_at_price:values.get('compare_at_price')?Number(values.get('compare_at_price')):null,
+    stock_status:String(values.get('stock_status')||'available'),
+    image_url:imageURL,
+    display_order:productBeingEdited?.display_order??products.length
+  };
+  const productCode=String(values.get('product_code')||'').trim();
+  if(productCode) record.product_code=productCode;
+  const result=productBeingEdited
+    ? await supabase.from('products').update(record).eq('id',productBeingEdited.id)
+    : await supabase.from('products').insert(record);
+  button.disabled=false;
+  button.textContent=productBeingEdited?'Save changes':'Save product';
+  if(result.error){
+    if(/product_code/i.test(result.error.message||'')&&/(does not exist|schema cache|column)/i.test(result.error.message||'')){
+      formMessage('To save product codes, run supabase/add-product-code.sql once in your Supabase SQL Editor, then try again.','error');
+      return;
+    }
+    formMessage(`Could not ${productBeingEdited?'update':'save'} product: ${result.error.message}`,'error');
+    return;
+  }
+  const wasEditing=Boolean(productBeingEdited);
+  document.querySelector('#add-panel').classList.remove('open');
+  resetProductForm();
+  await loadProducts();
+  listStatus.textContent=wasEditing?'Product updated. The public menu will refresh shortly.':'Product saved. It is now on the public menu.';
+}
+function editProduct(id){
+  const product=products.find(item=>item.id===id);
+  if(!product)return;
+  resetProductForm();
+  editingProductId=id;
+  const form=document.querySelector('#product-form');
+  form.elements.name.value=product.name||'';
+  form.elements.product_code.value=product.product_code||'';
+  form.elements.category.value=product.category||'Products';
+  form.elements.collection.value=product.collection||'';
+  form.elements.price.value=product.price??'';
+  form.elements.compare_at_price.value=product.compare_at_price??'';
+  form.elements.stock_status.value=product.stock_status||'available';
+  form.elements.description.value=product.description||'';
+  document.querySelector('#product-form-title').textContent='Edit product';
+  document.querySelector('#save-product').textContent='Save changes';
+  document.querySelector('#cancel-add').textContent='Cancel editing';
+  document.querySelector('#photo-help').textContent='Leave the photo empty to keep the current one, or choose another to replace it.';
+  setPhotoPreview(product.image_url||'',product.image_url?'Current photo · choose a new one to replace it':'No current photo');
+  document.querySelector('#add-panel').classList.add('open');
+  document.querySelector('#add-panel').scrollIntoView({behavior:'smooth',block:'start'});
+  form.elements.name.focus({preventScroll:true});
+}
+async function deleteProduct(id){
+  const product=products.find(p=>p.id===id);if(!product||!confirm(`Remove “${product.name}” from your menu?`))return;
+  const {error}=await supabase.from('products').delete().eq('id',id);
+  if(error){listStatus.textContent=`Could not remove product: ${error.message}`;return}
+  listStatus.textContent='Product removed from the menu.';await loadProducts();
+}
