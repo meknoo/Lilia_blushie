@@ -230,3 +230,36 @@ main{max-width:1400px;margin:auto;padding:0 5.4vw}
 
 .admin-product-filter{display:flex;align-items:center;gap:10px;margin:16px 0 10px;color:var(--rose-deep);font:11px var(--mono);letter-spacing:.08em;text-transform:uppercase}.admin-product-filter select{min-width:190px;padding:10px 12px;border:1px solid var(--line);border-radius:5px;background:#fff;color:var(--ink);font:12px var(--sans);letter-spacing:0;text-transform:none}
 @media(max-width:600px){.admin-product-filter{align-items:stretch;flex-direction:column;gap:6px}.admin-product-filter select{width:100%}}
+/* Keep collection cards and category controls inside smaller screens. */
+@media(max-width:850px){
+  .collection-showcase{grid-auto-flow:row;grid-template-columns:repeat(3,minmax(0,1fr));overflow:visible}
+  .shop-nav-controls{flex-wrap:wrap}
+  .shop-nav .category-showcase{flex:1 1 calc(100% - 52px);flex-wrap:wrap;overflow:visible}
+}
+@media(max-width:600px){
+  .collection-showcase{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-columns:auto;margin:0;padding:0 0 13px}
+  .collection-tile{height:clamp(128px,38vw,160px)}
+  .shop-nav-controls{flex-direction:row;align-items:center;flex-wrap:wrap}
+  .shop-nav .category-showcase{width:auto;flex:1 1 calc(100% - 48px);gap:7px;margin:0;padding:0;overflow:visible}
+  .shop-nav .category-tile{flex:0 0 auto}
+}
+
+.admin-product-filters{display:flex;flex-wrap:wrap;gap:16px}.admin-product-filters .admin-product-filter{margin:16px 0 10px}
+@media(max-width:600px){.admin-product-filters{display:grid;grid-template-columns:1fr;gap:0}.admin-product-filters .admin-product-filter{margin:8px 0}}
+
+.social-profile-card{grid-column:1/-1;display:flex;align-items:center;gap:clamp(22px,4vw,48px);width:100%;max-width:1100px;margin:10px auto 24px;padding:clamp(22px,4vw,44px);background:#fff;border:1px solid #e8e8e8;border-radius:18px;color:#161616;box-shadow:0 6px 22px #49383b12}.social-avatar-crop{position:relative;flex:0 0 clamp(160px,22vw,300px);width:clamp(160px,22vw,300px);aspect-ratio:1;overflow:hidden;border:5px solid #e1e4e8;border-radius:50%;background:#fff}.social-avatar-crop img{position:absolute;left:-41.5%;top:-60.2%;width:464%;height:166.3%;max-width:none;object-fit:fill}.social-profile-copy{min-width:0;font:400 clamp(15px,1.65vw,24px)/1.4 Arial,sans-serif}.social-profile-copy h2{margin:0;font:700 clamp(22px,2.5vw,34px)/1.2 Arial,sans-serif}.social-profile-copy h2 span{margin-left:8px;font-size:.7em}.social-profile-name{margin:12px 0 18px}.social-profile-stats{display:flex;flex-wrap:wrap;gap:clamp(14px,2.8vw,38px);margin-bottom:24px}.social-profile-stats strong{font-weight:700}.social-profile-bio{margin:0;line-height:1.5}.social-profile-bio a{color:#405eea;text-decoration:none}.social-profile-links{margin:14px 0 0;font-weight:700}
+@media(max-width:600px){.social-profile-card{gap:16px;padding:17px 13px;margin:4px auto 18px;border-radius:13px}.social-avatar-crop{flex-basis:clamp(94px,27vw,140px);width:clamp(94px,27vw,140px);border-width:3px}.social-profile-copy{font-size:clamp(11px,3.1vw,14px)}.social-profile-copy h2{font-size:clamp(17px,4.6vw,21px)}.social-profile-name{margin:7px 0 11px}.social-profile-stats{gap:8px 13px;margin-bottom:12px}.social-profile-bio{font-size:clamp(10px,2.75vw,12px)}.social-profile-links{margin-top:9px;font-size:11px}}
+/* Prevent the hero profile panel from widening the page on mobile. */
+html,body{width:100%;max-width:100%;overflow-x:clip}
+main,.intro,.intro-copy,.social-profile-card{min-width:0;max-width:100%}
+.intro{grid-template-columns:minmax(0,1fr)}
+.social-profile-card{background:linear-gradient(135deg,#fff 0%,#fff9fa 48%,#f8e6ec 100%);border-color:#f0dce2}
+@media(max-width:600px){
+  .intro-copy{width:100%;overflow-wrap:anywhere}
+  .intro h1{max-width:100%;font-size:clamp(44px,12.5vw,67px);overflow-wrap:anywhere}
+  .intro-bottom{min-width:0;flex-wrap:wrap}
+  .social-profile-card{width:100%;flex-direction:column;align-items:center;gap:13px;padding:18px 14px;text-align:center}
+  .social-avatar-crop{flex:0 0 116px;width:116px}
+  .social-profile-copy{width:100%;overflow-wrap:anywhere}
+  .social-profile-stats{justify-content:center;gap:7px 14px}
+}

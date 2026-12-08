@@ -12,6 +12,7 @@ const hasConnection=Boolean(config.supabaseUrl&&config.supabasePublishableKey);
 const supabase=hasConnection?createClient(config.supabaseUrl,config.supabasePublishableKey):null;
 let products=[];
 let productCollectionFilter='all';
+let productAvailabilityFilter='all';
 let editingProductId=null;
 let photoPreviewURL='';
 let collectionPhotos=[];
@@ -118,7 +119,7 @@ async function loadProducts(){
   products=data||[];
   const galleryResult=await supabase.from('product_gallery_images').select('id,product_id,image_url,storage_path,display_order').order('display_order').order('created_at');
   galleryTableReady=!galleryResult.error;galleryPhotos=galleryTableReady?(galleryResult.data||[]):[];
-  listStatus.textContent=products.length?`${products.length} ${products.length===1?'product':'products'} · use ↑ ↓ to reorder; public menu follows this order.`:'No products yet. Add your first one above.';
+  listStatus.textContent=products.length?`${products.length} ${products.length===1?'product':'products'} · use the collection filter above to find items.`:'No products yet. Add your first one above.';
   renderProducts();
   renderCollectionPhotoOptions();
   renderGalleryInputState();
@@ -130,14 +131,16 @@ function renderProducts(){
   if(collectionOptions) collectionOptions.innerHTML=collectionNames.map(name=>`<option value="${esc(name)}"></option>`).join('');
   const filter=document.querySelector('#product-collection-filter');
   if(filter){const previous=productCollectionFilter;filter.innerHTML='<option value="all">All collections</option>'+collectionNames.map(name=>`<option value="${esc(name)}">${esc(name)}</option>`).join('');productCollectionFilter=collectionNames.includes(previous)?previous:'all';filter.value=productCollectionFilter;filter.onchange=()=>{productCollectionFilter=filter.value;renderProducts()}}
-  const visibleProducts=productCollectionFilter==='all'?products:products.filter(product=>(product.collection||'').trim()===productCollectionFilter);
+  const availabilityFilter=document.querySelector('#product-availability-filter');
+  if(availabilityFilter){availabilityFilter.value=productAvailabilityFilter;availabilityFilter.onchange=()=>{productAvailabilityFilter=availabilityFilter.value;renderProducts()}}
+  const visibleProducts=products.filter(product=>(productCollectionFilter==='all'||(product.collection||'').trim()===productCollectionFilter)&&(productAvailabilityFilter==='all'||product.stock_status===productAvailabilityFilter));
   productList.innerHTML=visibleProducts.map(p=>`<article class="admin-product" data-id="${p.id}"><img class="admin-thumb" src="${esc(p.image_url||'')}" alt="" onerror="this.classList.add('image-load-failed')"><div><div class="admin-product-name">${esc(p.name)}</div><div class="admin-product-sub">${p.product_code?`CODE ${esc(p.product_code)} · `:''}${esc(p.category||'Products')}${p.collection?` · ${esc(p.collection)}`:''}</div></div><select class="stock-select" aria-label="Availability for ${esc(p.name)}"><option value="available" ${p.stock_status==='available'?'selected':''}>Available</option><option value="out" ${p.stock_status==='out'?'selected':''}>Out of stock</option><option value="preorder" ${p.stock_status==='preorder'?'selected':''}>Pre-order</option></select><span class="admin-price">${Number(p.compare_at_price)>Number(p.price)?`<s>${money(p.compare_at_price)}</s><br><strong>${money(p.price)}</strong>`:money(p.price)}</span><div class="admin-actions admin-product-actions"><button class="admin-button secondary edit-product" type="button">Edit</button><button class="admin-button danger delete-product" type="button">Delete</button></div></article>`).join('');
   productList.querySelectorAll('.stock-select').forEach(select=>select.addEventListener('change',async event=>{
-    const id=event.target.closest('.admin-product').dataset.id;event.target.disabled=true;
-    const {error}=await supabase.from('products').update({stock_status:event.target.value}).eq('id',id);
-    event.target.disabled=false;
+    const id=event.target.closest('.admin-product').dataset.id;const nextStatus=event.target.value;event.target.disabled=true;
+    const {error}=await supabase.from('products').update({stock_status:nextStatus}).eq('id',id);
     if(error){listStatus.textContent=`Could not update stock: ${error.message}`;await loadProducts();return}
-    listStatus.textContent='Availability saved. The public menu will refresh within about 20 seconds.';
+    products=products.map(product=>product.id===id?{...product,stock_status:nextStatus}:product);
+    renderProducts();listStatus.textContent='Availability saved. The public menu will refresh within about 20 seconds.';
   }));
   productList.querySelectorAll('.edit-product').forEach(button=>button.addEventListener('click',()=>editProduct(button.closest('.admin-product').dataset.id)));
   productList.querySelectorAll('.delete-product').forEach(button=>button.addEventListener('click',()=>deleteProduct(button.closest('.admin-product').dataset.id)));
