@@ -29,6 +29,17 @@ create table if not exists public.menu_collection_images (
   updated_at timestamptz not null default now()
 );
 
+create table if not exists public.product_gallery_images (
+  id uuid primary key default gen_random_uuid(),
+  product_id uuid not null references public.products(id) on delete cascade,
+  image_url text not null,
+  storage_path text not null default '',
+  display_order integer not null default 0,
+  created_at timestamptz not null default now()
+);
+create index if not exists product_gallery_images_order_idx
+  on public.product_gallery_images(product_id, display_order, created_at);
+
 -- Safe for projects created before collection and sale-price fields were added.
 alter table public.products add column if not exists collection text not null default '';
 alter table public.products add column if not exists compare_at_price numeric(10,2) check (compare_at_price is null or compare_at_price >= 0);
@@ -68,6 +79,7 @@ for each row execute function public.set_product_updated_at();
 alter table public.products enable row level security;
 alter table public.menu_admins enable row level security;
 alter table public.menu_collection_images enable row level security;
+alter table public.product_gallery_images enable row level security;
 
 drop policy if exists "Anyone can view menu products" on public.products;
 create policy "Anyone can view menu products"
@@ -111,6 +123,28 @@ create policy "Menu admins can remove collection photos"
 
 grant select on public.menu_collection_images to anon, authenticated;
 grant insert, update, delete on public.menu_collection_images to authenticated;
+
+drop policy if exists "Anyone can view product gallery photos" on public.product_gallery_images;
+create policy "Anyone can view product gallery photos"
+  on public.product_gallery_images for select to anon, authenticated using (true);
+
+drop policy if exists "Menu admins can add product gallery photos" on public.product_gallery_images;
+create policy "Menu admins can add product gallery photos"
+  on public.product_gallery_images for insert to authenticated
+  with check (public.is_menu_admin());
+
+drop policy if exists "Menu admins can edit product gallery photos" on public.product_gallery_images;
+create policy "Menu admins can edit product gallery photos"
+  on public.product_gallery_images for update to authenticated
+  using (public.is_menu_admin()) with check (public.is_menu_admin());
+
+drop policy if exists "Menu admins can remove product gallery photos" on public.product_gallery_images;
+create policy "Menu admins can remove product gallery photos"
+  on public.product_gallery_images for delete to authenticated
+  using (public.is_menu_admin());
+
+grant select on public.product_gallery_images to anon, authenticated;
+grant insert, update, delete on public.product_gallery_images to authenticated;
 
 -- Public menu photos; only signed-in menu admins can upload, replace, or remove them.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)

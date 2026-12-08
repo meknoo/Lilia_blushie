@@ -16,6 +16,9 @@ let photoPreviewURL='';
 let collectionPhotos=[];
 let collectionPhotoTableReady=false;
 let collectionPhotoPreviewURL='';
+let galleryPhotos=[];
+let galleryTableReady=false;
+let selectedGalleryURLs=[];
 const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 function brandMarkup(name){const words=(name||'GOOD THINGS').trim().split(/\s+/);const first=words.shift()||'GOOD';const rest=words.join(' ');return `${esc(first)}${rest?` <span>${esc(rest)}</span>`:''}<i>®</i>`}
 const money=value=>{try{return new Intl.NumberFormat(undefined,{style:'currency',currency:config.currency||'USD'}).format(Number(value)||0)}catch{return `${Number(value||0).toFixed(2)} ${config.currency||'USD'}`}};
@@ -38,6 +41,7 @@ function previewSelectedPhoto(event){
 }
 function resetProductForm(){
   if(photoPreviewURL){URL.revokeObjectURL(photoPreviewURL);photoPreviewURL=''}
+  selectedGalleryURLs.forEach(url=>URL.revokeObjectURL(url));selectedGalleryURLs=[];
   editingProductId=null;
   document.querySelector('#product-form').reset();
   formMessage('');
@@ -46,6 +50,10 @@ function resetProductForm(){
   document.querySelector('#cancel-add').textContent='Cancel';
   document.querySelector('#photo-help').textContent='Choose a photo for this product.';
   setPhotoPreview('','');
+  document.querySelector('#selected-gallery-preview').innerHTML='';
+  document.querySelector('#clear-gallery-selection').hidden=true;
+  renderGalleryInputState();
+  renderCurrentGalleryPhotos();
 }
 
 if(!hasConnection){setupNotice.classList.remove('admin-hidden');setupNotice.innerHTML='This admin page is ready, but it is not connected to a database yet. Follow <b>SETUP.md</b> to create your Supabase project, run the included database script, and add its Project URL and Publishable key to <b>config.js</b>.';document.querySelector('#login-button').disabled=true;status('Connect Supabase to enable sign-in.');}
@@ -66,6 +74,8 @@ else {
   document.querySelector('#cancel-add').addEventListener('click',()=>{document.querySelector('#add-panel').classList.remove('open');resetProductForm();formMessage('')});
   document.querySelector('#product-form').addEventListener('submit',saveProduct);
   document.querySelector('#product-image').addEventListener('change',previewSelectedPhoto);
+  document.querySelector('#product-gallery-images').addEventListener('change',previewGallerySelection);
+  document.querySelector('#clear-gallery-selection').addEventListener('click',clearGallerySelection);
   document.querySelector('#collection-photo-form').addEventListener('submit',saveCollectionPhoto);
   document.querySelector('#collection-photo-name').addEventListener('change',()=>{
     const input=document.querySelector('#collection-photo-file');input.value='';
@@ -102,14 +112,19 @@ async function loadProducts(){
   listStatus.textContent='Loading products…';
   const {data,error}=await supabase.from('products').select('*').order('display_order').order('name');
   if(error){listStatus.textContent=error.message;return}
-  products=data||[];listStatus.textContent=products.length?`${products.length} ${products.length===1?'product':'products'} · stock changes appear on the public menu within about 20 seconds.`:'No products yet. Add your first one above.';
+  products=data||[];
+  const galleryResult=await supabase.from('product_gallery_images').select('id,product_id,image_url,storage_path,display_order').order('display_order').order('created_at');
+  galleryTableReady=!galleryResult.error;galleryPhotos=galleryTableReady?(galleryResult.data||[]):[];
+  listStatus.textContent=products.length?`${products.length} ${products.length===1?'product':'products'} · use ↑ ↓ to reorder; public menu follows this order.`:'No products yet. Add your first one above.';
   renderProducts();
   renderCollectionPhotoOptions();
+  renderGalleryInputState();
+  renderCurrentGalleryPhotos();
 }
 function renderProducts(){
   const collectionOptions=document.querySelector('#collection-options');
   if(collectionOptions) collectionOptions.innerHTML=[...new Set(products.map(p=>(p.collection||'').trim()).filter(Boolean))].sort().map(name=>`<option value="${esc(name)}"></option>`).join('');
-  productList.innerHTML=products.map(p=>`<article class="admin-product" data-id="${p.id}"><img class="admin-thumb" src="${esc(p.image_url||'')}" alt="" onerror="this.classList.add('image-load-failed')"><div><div class="admin-product-name">${esc(p.name)}</div><div class="admin-product-sub">${p.product_code?`CODE ${esc(p.product_code)} · `:''}${esc(p.category||'Products')}${p.collection?` · ${esc(p.collection)}`:''}</div></div><select class="stock-select" aria-label="Availability for ${esc(p.name)}"><option value="available" ${p.stock_status==='available'?'selected':''}>Available</option><option value="out" ${p.stock_status==='out'?'selected':''}>Out of stock</option><option value="unavailable" ${p.stock_status==='unavailable'?'selected':''}>Unavailable</option></select><span class="admin-price">${Number(p.compare_at_price)>Number(p.price)?`<s>${money(p.compare_at_price)}</s><br><strong>${money(p.price)}</strong>`:money(p.price)}</span><div class="admin-actions admin-product-actions"><button class="admin-button secondary edit-product" type="button">Edit</button><button class="admin-button danger delete-product" type="button">Delete</button></div></article>`).join('');
+  productList.innerHTML=products.map((p,index)=>`<article class="admin-product" data-id="${p.id}"><img class="admin-thumb" src="${esc(p.image_url||'')}" alt="" onerror="this.classList.add('image-load-failed')"><div><div class="admin-product-name">${esc(p.name)}</div><div class="admin-product-sub">${p.product_code?`CODE ${esc(p.product_code)} · `:''}${esc(p.category||'Products')}${p.collection?` · ${esc(p.collection)}`:''}</div><div class="admin-order-controls" aria-label="Reorder ${esc(p.name)}"><button class="move-product" type="button" data-direction="-1" aria-label="Move ${esc(p.name)} up" title="Move up" ${index===0?'disabled':''}>↑</button><button class="move-product" type="button" data-direction="1" aria-label="Move ${esc(p.name)} down" title="Move down" ${index===products.length-1?'disabled':''}>↓</button></div></div><select class="stock-select" aria-label="Availability for ${esc(p.name)}"><option value="available" ${p.stock_status==='available'?'selected':''}>Available</option><option value="out" ${p.stock_status==='out'?'selected':''}>Out of stock</option><option value="unavailable" ${p.stock_status==='unavailable'?'selected':''}>Unavailable</option></select><span class="admin-price">${Number(p.compare_at_price)>Number(p.price)?`<s>${money(p.compare_at_price)}</s><br><strong>${money(p.price)}</strong>`:money(p.price)}</span><div class="admin-actions admin-product-actions"><button class="admin-button secondary edit-product" type="button">Edit</button><button class="admin-button danger delete-product" type="button">Delete</button></div></article>`).join('');
   productList.querySelectorAll('.stock-select').forEach(select=>select.addEventListener('change',async event=>{
     const id=event.target.closest('.admin-product').dataset.id;event.target.disabled=true;
     const {error}=await supabase.from('products').update({stock_status:event.target.value}).eq('id',id);
@@ -119,6 +134,29 @@ function renderProducts(){
   }));
   productList.querySelectorAll('.edit-product').forEach(button=>button.addEventListener('click',()=>editProduct(button.closest('.admin-product').dataset.id)));
   productList.querySelectorAll('.delete-product').forEach(button=>button.addEventListener('click',()=>deleteProduct(button.closest('.admin-product').dataset.id)));
+  productList.querySelectorAll('.move-product').forEach(button=>button.addEventListener('click',()=>moveProduct(button.closest('.admin-product').dataset.id,Number(button.dataset.direction))));
+}
+async function moveProduct(id,direction){
+  const from=products.findIndex(product=>product.id===id);
+  const to=from+direction;
+  if(from<0||to<0||to>=products.length)return;
+  const reordered=[...products];
+  const [moving]=reordered.splice(from,1);
+  reordered.splice(to,0,moving);
+  productList.querySelectorAll('.move-product,.stock-select,.edit-product,.delete-product').forEach(control=>control.disabled=true);
+  listStatus.textContent='Saving product order…';
+  try{
+    const updates=await Promise.all(reordered.map((product,index)=>supabase.from('products').update({display_order:index}).eq('id',product.id)));
+    const failed=updates.find(result=>result.error);
+    if(failed)throw new Error(failed.error.message);
+    products=reordered.map((product,index)=>({...product,display_order:index}));
+    renderProducts();
+    listStatus.textContent='Order saved. The public menu will refresh within about 20 seconds.';
+  }catch(error){
+    const message=`Could not save product order: ${error.message}`;
+    await loadProducts();
+    listStatus.textContent=message;
+  }
 }
 function renderCollectionPhotoOptions(){
   const select=document.querySelector('#collection-photo-name');
@@ -133,6 +171,51 @@ function renderCollectionPhotoOptions(){
   document.querySelector('#collection-photo-file').disabled=disabled;
   document.querySelector('#save-collection-photo').disabled=disabled;
   showSavedCollectionPhoto();
+}
+function renderGalleryInputState(){
+  const input=document.querySelector('#product-gallery-images');
+  if(!input)return;
+  input.disabled=!galleryTableReady;
+  document.querySelector('#gallery-help').textContent=galleryTableReady
+    ?'The cover photo is shown first. Extra photos appear in the product viewer; each can be up to 5 MB.'
+    :'Run supabase/add-product-gallery.sql once in Supabase SQL Editor to enable extra photos.';
+}
+function renderCurrentGalleryPhotos(){
+  const container=document.querySelector('#current-gallery-photos');
+  if(!container)return;
+  const current=galleryPhotos.filter(photo=>photo.product_id===editingProductId);
+  container.innerHTML=current.map((photo,index)=>`<figure class="gallery-photo-item"><img src="${esc(photo.image_url)}" alt="Product gallery photo ${index+1}" onerror="this.classList.add('image-load-failed')"><button class="gallery-photo-remove" type="button" data-gallery-photo-id="${esc(photo.id)}" aria-label="Remove gallery photo ${index+1}">×</button></figure>`).join('');
+  container.querySelectorAll('.gallery-photo-remove').forEach(button=>button.addEventListener('click',()=>removeGalleryPhoto(button.dataset.galleryPhotoId)));
+}
+function previewGallerySelection(event){
+  const files=[...(event.target.files||[])];
+  const invalid=files.find(file=>file.size>5*1024*1024||!['image/jpeg','image/png','image/webp','image/gif'].includes(file.type));
+  if(files.length>10||invalid){
+    clearGallerySelection();
+    formMessage(files.length>10?'Choose up to 10 extra photos at a time.':'Each extra photo must be JPG, PNG, WebP, or GIF and no larger than 5 MB.','error');
+    return;
+  }
+  selectedGalleryURLs.forEach(url=>URL.revokeObjectURL(url));
+  selectedGalleryURLs=files.map(file=>URL.createObjectURL(file));
+  document.querySelector('#selected-gallery-preview').innerHTML=files.map((file,index)=>`<figure class="gallery-photo-item"><img src="${selectedGalleryURLs[index]}" alt="Selected product photo ${index+1}"><figcaption>${esc(file.name)}</figcaption></figure>`).join('');
+  document.querySelector('#clear-gallery-selection').hidden=!files.length;
+  formMessage('');
+}
+function clearGallerySelection(){
+  document.querySelector('#product-gallery-images').value='';
+  selectedGalleryURLs.forEach(url=>URL.revokeObjectURL(url));selectedGalleryURLs=[];
+  document.querySelector('#selected-gallery-preview').innerHTML='';
+  document.querySelector('#clear-gallery-selection').hidden=true;
+}
+async function removeGalleryPhoto(id){
+  const photo=galleryPhotos.find(item=>item.id===id);
+  if(!photo||!confirm('Remove this product photo from its gallery?'))return;
+  const {error}=await supabase.from('product_gallery_images').delete().eq('id',id);
+  if(error){formMessage(`Could not remove gallery photo: ${error.message}`,'error');return}
+  if(photo.storage_path)await supabase.storage.from('product-images').remove([photo.storage_path]);
+  galleryPhotos=galleryPhotos.filter(item=>item.id!==id);
+  renderCurrentGalleryPhotos();
+  formMessage('Gallery photo removed.','success');
 }
 function setCollectionPhotoPreview(url,caption){
   const preview=document.querySelector('#collection-photo-preview');
@@ -210,24 +293,39 @@ async function saveProduct(event){
   const button=document.querySelector('#save-product');
   const values=new FormData(form);
   const productBeingEdited=products.find(item=>item.id===editingProductId);
+  const coverFile=values.get('image');
+  const extraFiles=[...(form.elements.gallery_images.files||[])];
+  const restoreButton=()=>{button.disabled=false;button.textContent=productBeingEdited?'Save changes':'Save product'};
+  if(coverFile?.size>5*1024*1024){formMessage('The cover photo is larger than 5 MB. Choose a smaller photo.','error');return}
+  if(extraFiles.length&&!galleryTableReady){formMessage('Run supabase/add-product-gallery.sql in Supabase SQL Editor before adding extra photos.','error');return}
+  if(extraFiles.length>10){formMessage('Choose up to 10 extra photos at a time.','error');return}
+  const invalidExtra=extraFiles.find(file=>file.size>5*1024*1024||!['image/jpeg','image/png','image/webp','image/gif'].includes(file.type));
+  if(invalidExtra){formMessage('Each extra photo must be JPG, PNG, WebP, or GIF and no larger than 5 MB.','error');return}
   button.disabled=true;
   button.textContent=productBeingEdited?'Saving changes…':'Saving…';
   formMessage(productBeingEdited?'Saving product changes…':'Saving product…');
   let imageURL=productBeingEdited?.image_url||'';
-  const file=values.get('image');
-  if(file&&file.size){
-    if(file.size>5*1024*1024){
-      formMessage('That image is larger than 5 MB. Please choose a smaller photo.','error');
-      button.disabled=false;button.textContent=productBeingEdited?'Save changes':'Save product';return;
-    }
-    const safeName=file.name.toLowerCase().replace(/[^a-z0-9.-]+/g,'-');
-    const path=`${crypto.randomUUID()}-${safeName}`;
-    const {error:uploadError}=await supabase.storage.from('product-images').upload(path,file,{contentType:file.type,upsert:false});
+  const uploadedExtraPhotos=[];
+  let uploadedCoverPath='';
+  if(coverFile&&coverFile.size){
+    const safeName=coverFile.name.toLowerCase().replace(/[^a-z0-9.-]+/g,'-').slice(-100);
+    uploadedCoverPath=`${crypto.randomUUID()}-${safeName}`;
+    const {error:uploadError}=await supabase.storage.from('product-images').upload(uploadedCoverPath,coverFile,{contentType:coverFile.type,upsert:false});
     if(uploadError){
       formMessage(`Photo upload failed: ${uploadError.message}`,'error');
-      button.disabled=false;button.textContent=productBeingEdited?'Save changes':'Save product';return;
+      restoreButton();return;
     }
-    imageURL=supabase.storage.from('product-images').getPublicUrl(path).data.publicUrl;
+    imageURL=supabase.storage.from('product-images').getPublicUrl(uploadedCoverPath).data.publicUrl;
+  }
+  for(const file of extraFiles){
+    const safeName=file.name.toLowerCase().replace(/[^a-z0-9.-]+/g,'-').slice(-100);
+    const path=`product-gallery/${crypto.randomUUID()}-${safeName}`;
+    const {error:uploadError}=await supabase.storage.from('product-images').upload(path,file,{contentType:file.type,upsert:false});
+    if(uploadError){
+      await supabase.storage.from('product-images').remove([...uploadedExtraPhotos.map(photo=>photo.storage_path),...(uploadedCoverPath?[uploadedCoverPath]:[])]);
+      formMessage(`Gallery photo upload failed: ${uploadError.message}`,'error');restoreButton();return;
+    }
+    uploadedExtraPhotos.push({file,storage_path:path,image_url:supabase.storage.from('product-images').getPublicUrl(path).data.publicUrl});
   }
   const record={
     name:String(values.get('name')).trim(),
@@ -244,10 +342,10 @@ async function saveProduct(event){
   if(productCode) record.product_code=productCode;
   const result=productBeingEdited
     ? await supabase.from('products').update(record).eq('id',productBeingEdited.id)
-    : await supabase.from('products').insert(record);
-  button.disabled=false;
-  button.textContent=productBeingEdited?'Save changes':'Save product';
+    : await supabase.from('products').insert(record).select('id').single();
   if(result.error){
+    await supabase.storage.from('product-images').remove([...uploadedExtraPhotos.map(photo=>photo.storage_path),...(uploadedCoverPath?[uploadedCoverPath]:[])]);
+    restoreButton();
     if(/product_code/i.test(result.error.message||'')&&/(does not exist|schema cache|column)/i.test(result.error.message||'')){
       formMessage('To save product codes, run supabase/add-product-code.sql once in your Supabase SQL Editor, then try again.','error');
       return;
@@ -255,11 +353,20 @@ async function saveProduct(event){
     formMessage(`Could not ${productBeingEdited?'update':'save'} product: ${result.error.message}`,'error');
     return;
   }
+  const productId=productBeingEdited?.id||result.data?.id;
+  let gallerySaveError='';
+  if(uploadedExtraPhotos.length){
+    const existingCount=galleryPhotos.filter(photo=>photo.product_id===productId).length;
+    const rows=uploadedExtraPhotos.map((photo,index)=>({product_id:productId,image_url:photo.image_url,storage_path:photo.storage_path,display_order:existingCount+index}));
+    const {error}=await supabase.from('product_gallery_images').insert(rows);
+    if(error){gallerySaveError=error.message;await supabase.storage.from('product-images').remove(uploadedExtraPhotos.map(photo=>photo.storage_path))}
+  }
+  restoreButton();
   const wasEditing=Boolean(productBeingEdited);
   document.querySelector('#add-panel').classList.remove('open');
   resetProductForm();
   await loadProducts();
-  listStatus.textContent=wasEditing?'Product updated. The public menu will refresh shortly.':'Product saved. It is now on the public menu.';
+  listStatus.textContent=gallerySaveError?`Product saved, but extra photos could not be attached: ${gallerySaveError}`:wasEditing?'Product updated. The public menu will refresh shortly.':'Product saved. It is now on the public menu.';
 }
 function editProduct(id){
   const product=products.find(item=>item.id===id);
@@ -280,13 +387,16 @@ function editProduct(id){
   document.querySelector('#cancel-add').textContent='Cancel editing';
   document.querySelector('#photo-help').textContent='Leave the photo empty to keep the current one, or choose another to replace it.';
   setPhotoPreview(product.image_url||'',product.image_url?'Current photo · choose a new one to replace it':'No current photo');
+  renderCurrentGalleryPhotos();
   document.querySelector('#add-panel').classList.add('open');
   document.querySelector('#add-panel').scrollIntoView({behavior:'smooth',block:'start'});
   form.elements.name.focus({preventScroll:true});
 }
 async function deleteProduct(id){
   const product=products.find(p=>p.id===id);if(!product||!confirm(`Remove “${product.name}” from your menu?`))return;
+  const galleryPaths=galleryPhotos.filter(photo=>photo.product_id===id&&photo.storage_path).map(photo=>photo.storage_path);
   const {error}=await supabase.from('products').delete().eq('id',id);
   if(error){listStatus.textContent=`Could not remove product: ${error.message}`;return}
+  if(galleryPaths.length)await supabase.storage.from('product-images').remove(galleryPaths);
   listStatus.textContent='Product removed from the menu.';await loadProducts();
 }

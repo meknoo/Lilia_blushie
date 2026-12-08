@@ -14,7 +14,7 @@ The site is a static front end hosted on Vercel. Supabase stores products and ph
 2. Open `supabase/schema.sql` from this folder, copy all of it into the query, and run it.
 3. This creates the products table, access policies, admin check, and public product-photo bucket. Visitors can read products; only user IDs you add as menu admins can change products or upload photos.
 
-If you already ran an earlier version of the setup SQL, run `supabase/add-collection-and-sale-price.sql`, `supabase/add-product-code.sql`, and `supabase/add-collection-photos.sql` in separate SQL Editor queries as needed. These add optional fields and collection-photo support without deleting existing products.
+If you already ran an earlier version of the setup SQL, run `supabase/add-collection-and-sale-price.sql`, `supabase/add-product-code.sql`, `supabase/add-collection-photos.sql`, and `supabase/add-product-gallery.sql` in separate SQL Editor queries as needed. These add optional fields and photo support without deleting existing products.
 
 ## 3. Create your admin login
 
@@ -61,4 +61,4 @@ If the site is not connected yet, the public menu displays sample products in pr
 
 Push this folder to the GitHub repository connected to Vercel. Commit the site files including `config.js` (it contains only the public Supabase URL/key, never the secret key). Vercel automatically deploys commits to the connected production branch. After the first deploy, use the Vercel URL to visit the menu and add `/admin.html` for the admin login.
 
-After that, normal menu updates happen in the admin page: sign in, change availability, add/edit a product, or upload a cover photo under **Collection photos**. Product codes are optional; enter the item code (for example, `2000469`) and it will appear on the public product card for customers to quote. Product, stock, and collection-photo updates go straight to Supabase, so there is no code edit, GitHub commit, or Vercel redeploy for these changes. Existing databases need the one-time `supabase/add-collection-photos.sql` migration before collection photo uploads are available.
+After that, normal menu updates happen in the admin page: sign in, change availability, add/edit a product, or upload photos. The product cover photo appears on its card; any extra photos appear in the click-to-view product gallery. Collection covers are managed under **Collection photos**. Product codes are optional; enter the item code (for example, `2000469`) and it will appear on the public product card for customers to quote. Product, stock, and photo updates go straight to Supabase, so there is no code edit, GitHub commit, or Vercel redeploy for these changes. Existing databases need the one-time `supabase/add-collection-photos.sql` and `supabase/add-product-gallery.sql` migrations for collection and gallery photo uploads.

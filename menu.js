@@ -8,6 +8,7 @@ const searchInput = document.querySelector('#search');
 const notice = document.querySelector('#notice');
 const emptyState = document.querySelector('#empty-state');
 const activeHeading = document.querySelector('#active-filter-heading');
+const productDialog=document.querySelector('#product-dialog');
 const hasConnection = Boolean(config.supabaseUrl && config.supabasePublishableKey);
 const supabase = hasConnection ? createClient(config.supabaseUrl, config.supabasePublishableKey) : null;
 let products = [];
@@ -15,6 +16,10 @@ let activeCategory = 'all';
 let activeCollection = 'all';
 let searchTerm = '';
 let collectionImages=new Map();
+let productGalleryImages=new Map();
+let currentProductPhotos=[];
+let currentProductPhotoIndex=0;
+let photoTouchStartX=null;
 
 const demoProducts = [
   {id:'sample-1',name:'Your first product',category:'Blush',collection:'Snow Ballet',description:'Add your product details in the admin page.',price:14.00,image_url:'',stock_status:'available'},
@@ -62,6 +67,7 @@ function matchingProducts() {
 async function loadProducts() {
   if (!supabase) {
     products = demoProducts;
+    productGalleryImages=new Map();
     showNotice('Preview mode: connect Supabase to publish your own products and share stock updates with visitors.', true);
     renderFilters(); renderProducts(); return;
   }
@@ -79,6 +85,9 @@ async function loadProducts() {
   products=data||[];
   const {data:collectionImageData,error:collectionImageError}=await supabase.from('menu_collection_images').select('collection_name,image_url');
   collectionImages=new Map((collectionImageError?[]:(collectionImageData||[])).map(item=>[item.collection_name,item.image_url]));
+  const {data:galleryData,error:galleryError}=await supabase.from('product_gallery_images').select('product_id,image_url,display_order').order('display_order').order('created_at');
+  productGalleryImages=new Map();
+  if(!galleryError)for(const photo of galleryData||[]){const key=String(photo.product_id);const photos=productGalleryImages.get(key)||[];photos.push(photo);productGalleryImages.set(key,photos)}
   showNotice('');
   renderFilters(); renderProducts();
 }
@@ -200,7 +209,7 @@ function renderProducts() {
       const originalPrice=Number(p.compare_at_price)||0;
       const hasSale=originalPrice>salePrice;
       const priceMarkup=hasSale?`<span class="price-stack"><s class="original-price">${formatPrice(originalPrice)}</s><strong class="sale-price">${formatPrice(salePrice)}</strong></span>`:`<span class="product-price">${formatPrice(salePrice)}</span>`;
-      return `<article class="product-card" data-status="${escapeHTML(p.stock_status)}"><div class="product-photo">${pic}${isUnavailable?`<div class="status-overlay"><span>${displayStatus(p.stock_status)}</span></div>`:''}</div><div class="product-meta"><h3 class="product-name">${escapeHTML(p.name)}</h3>${p.product_code?.trim()?`<p class="product-code">CODE: ${escapeHTML(p.product_code.trim())}</p>`:''}<div class="product-card-prices">${priceMarkup}</div>${p.description?.trim()?`<p class="product-description">${escapeHTML(p.description.trim())}</p>`:''}</div></article>`;
+      return `<article class="product-card" data-product-id="${escapeHTML(p.id)}" data-status="${escapeHTML(p.stock_status)}" tabindex="0" role="button" aria-label="View details for ${escapeHTML(p.name)}"><div class="product-photo">${pic}${isUnavailable?`<div class="status-overlay"><span>${displayStatus(p.stock_status)}</span></div>`:''}</div><div class="product-meta"><h3 class="product-name">${escapeHTML(p.name)}</h3>${p.product_code?.trim()?`<p class="product-code">CODE: ${escapeHTML(p.product_code.trim())}</p>`:''}<div class="product-card-prices">${priceMarkup}</div>${p.description?.trim()?`<p class="product-description">${escapeHTML(p.description.trim())}</p>`:''}</div></article>`;
   };
   if(activeCollection!=='all') {
     const cards=visible.map(renderCard).join('');
@@ -220,6 +229,78 @@ function renderProducts() {
 
   requestAnimationFrame(updateActiveCategoryFromScroll);
 }
+
+function openProductDetails(product){
+  if(!product)return;
+  const extraPhotos=productGalleryImages.get(String(product.id))||[];
+  currentProductPhotos=[...(product.image_url?[product.image_url]:[]),...extraPhotos.map(photo=>photo.image_url)];
+  currentProductPhotoIndex=0;
+  renderProductGalleryPhoto(product.name);
+  document.querySelector('#product-dialog-code').textContent=product.product_code?.trim()?`CODE: ${product.product_code.trim()}`:'';
+  const originalPrice=Number(product.compare_at_price)||0;
+  const salePrice=Number(product.price)||0;
+  document.querySelector('#product-dialog-prices').innerHTML=originalPrice>salePrice?`<s>${formatPrice(originalPrice)}</s><strong>${formatPrice(salePrice)}</strong>`:`<strong>${formatPrice(salePrice)}</strong>`;
+  document.querySelector('#product-dialog-name').textContent=product.name;
+  const description=document.querySelector('#product-dialog-description');
+  description.textContent=product.description?.trim()||'';
+  description.hidden=!product.description?.trim();
+  const meta=[product.category,product.collection].filter(Boolean).join(' · ');
+  const metaElement=document.querySelector('#product-dialog-meta');
+  metaElement.textContent=meta;metaElement.hidden=!meta;
+  const statusElement=document.querySelector('#product-dialog-status');
+  statusElement.textContent=product.stock_status==='available'?'':displayStatus(product.stock_status);
+  statusElement.hidden=!statusElement.textContent;
+  productDialog.showModal();
+}
+function renderProductGalleryPhoto(productName='Product'){
+  const image=document.querySelector('#product-dialog-image');
+  const photo=currentProductPhotos[currentProductPhotoIndex];
+  image.innerHTML=photo?`<img src="${escapeHTML(photo)}" alt="${escapeHTML(productName)} photo ${currentProductPhotoIndex+1}">`:'<div class="photo-placeholder">✿</div>';
+  const multiple=currentProductPhotos.length>1;
+  const count=document.querySelector('#product-gallery-count');
+  count.hidden=!multiple;count.textContent=`▧ ${currentProductPhotoIndex+1}/${currentProductPhotos.length}`;
+  document.querySelector('#product-gallery-prev').hidden=!multiple;
+  document.querySelector('#product-gallery-next').hidden=!multiple;
+  const dots=document.querySelector('#product-gallery-dots');
+  dots.innerHTML=multiple?currentProductPhotos.map((_,index)=>`<button class="product-gallery-dot ${index===currentProductPhotoIndex?'active':''}" type="button" data-gallery-index="${index}" aria-label="Show photo ${index+1} of ${currentProductPhotos.length}" aria-current="${index===currentProductPhotoIndex?'true':'false'}"></button>`).join(''):'';
+}
+function changeProductPhoto(direction){
+  if(currentProductPhotos.length<2)return;
+  currentProductPhotoIndex=(currentProductPhotoIndex+direction+currentProductPhotos.length)%currentProductPhotos.length;
+  document.querySelector('#product-gallery-count').textContent=`▧ ${currentProductPhotoIndex+1}/${currentProductPhotos.length}`;
+  const name=document.querySelector('#product-dialog-name').textContent;
+  renderProductGalleryPhoto(name);
+}
+document.querySelector('#product-gallery-prev').addEventListener('click',()=>changeProductPhoto(-1));
+document.querySelector('#product-gallery-next').addEventListener('click',()=>changeProductPhoto(1));
+document.querySelector('#product-gallery-dots').addEventListener('click',event=>{
+  const dot=event.target.closest('[data-gallery-index]');
+  if(!dot)return;
+  currentProductPhotoIndex=Number(dot.dataset.galleryIndex);
+  renderProductGalleryPhoto(document.querySelector('#product-dialog-name').textContent);
+});
+document.querySelector('#product-dialog-photo').addEventListener('touchstart',event=>{photoTouchStartX=event.changedTouches[0]?.clientX??null},{passive:true});
+document.querySelector('#product-dialog-photo').addEventListener('touchend',event=>{
+  if(photoTouchStartX===null)return;
+  const delta=event.changedTouches[0].clientX-photoTouchStartX;photoTouchStartX=null;
+  if(Math.abs(delta)>45)changeProductPhoto(delta<0?1:-1);
+},{passive:true});
+productDialog.addEventListener('keydown',event=>{
+  if(event.key==='ArrowRight')changeProductPhoto(1);
+  if(event.key==='ArrowLeft')changeProductPhoto(-1);
+});
+grid.addEventListener('click',event=>{
+  const card=event.target.closest('.product-card');
+  if(card)openProductDetails(products.find(product=>String(product.id)===card.dataset.productId));
+});
+grid.addEventListener('keydown',event=>{
+  if((event.key==='Enter'||event.key===' ')&&event.target.matches('.product-card')){
+    event.preventDefault();
+    openProductDetails(products.find(product=>String(product.id)===event.target.dataset.productId));
+  }
+});
+document.querySelector('.product-dialog-close').addEventListener('click',()=>productDialog.close());
+productDialog.addEventListener('click',event=>{if(event.target===productDialog)productDialog.close()});
 
 document.querySelector('[data-show-collections]').addEventListener('click',()=>document.querySelector('#collection-showcase [data-showcase-collection="all"]')?.click());
 searchInput.addEventListener('input',()=>{searchTerm=searchInput.value.trim().toLowerCase();renderFilters();renderProducts()});
