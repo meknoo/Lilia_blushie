@@ -16,7 +16,7 @@ create table if not exists public.products (
   price numeric(10,2) not null default 0 check (price >= 0),
   compare_at_price numeric(10,2) check (compare_at_price is null or compare_at_price >= 0),
   image_url text not null default '',
-  stock_status text not null default 'available' check (stock_status in ('available','out','unavailable')),
+  stock_status text not null default 'available' check (stock_status in ('available','out','preorder')),
   display_order integer not null default 0,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
@@ -26,6 +26,7 @@ create table if not exists public.menu_collection_images (
   collection_name text primary key,
   image_url text not null default '',
   storage_path text not null default '',
+  display_order integer not null default 0,
   updated_at timestamptz not null default now()
 );
 

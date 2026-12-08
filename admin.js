@@ -11,10 +11,13 @@ const productList=document.querySelector('#product-list');
 const hasConnection=Boolean(config.supabaseUrl&&config.supabasePublishableKey);
 const supabase=hasConnection?createClient(config.supabaseUrl,config.supabasePublishableKey):null;
 let products=[];
+let productCollectionFilter='all';
 let editingProductId=null;
 let photoPreviewURL='';
 let collectionPhotos=[];
 let collectionPhotoTableReady=false;
+let collectionOrderSaving=false;
+let collectionOrderColumnReady=true;
 let collectionPhotoPreviewURL='';
 let galleryPhotos=[];
 let galleryTableReady=false;
@@ -123,8 +126,12 @@ async function loadProducts(){
 }
 function renderProducts(){
   const collectionOptions=document.querySelector('#collection-options');
-  if(collectionOptions) collectionOptions.innerHTML=[...new Set(products.map(p=>(p.collection||'').trim()).filter(Boolean))].sort().map(name=>`<option value="${esc(name)}"></option>`).join('');
-  productList.innerHTML=products.map((p,index)=>`<article class="admin-product" data-id="${p.id}"><img class="admin-thumb" src="${esc(p.image_url||'')}" alt="" onerror="this.classList.add('image-load-failed')"><div><div class="admin-product-name">${esc(p.name)}</div><div class="admin-product-sub">${p.product_code?`CODE ${esc(p.product_code)} · `:''}${esc(p.category||'Products')}${p.collection?` · ${esc(p.collection)}`:''}</div><div class="admin-order-controls" aria-label="Reorder ${esc(p.name)}"><button class="move-product" type="button" data-direction="-1" aria-label="Move ${esc(p.name)} up" title="Move up" ${index===0?'disabled':''}>↑</button><button class="move-product" type="button" data-direction="1" aria-label="Move ${esc(p.name)} down" title="Move down" ${index===products.length-1?'disabled':''}>↓</button></div></div><select class="stock-select" aria-label="Availability for ${esc(p.name)}"><option value="available" ${p.stock_status==='available'?'selected':''}>Available</option><option value="out" ${p.stock_status==='out'?'selected':''}>Out of stock</option><option value="unavailable" ${p.stock_status==='unavailable'?'selected':''}>Unavailable</option></select><span class="admin-price">${Number(p.compare_at_price)>Number(p.price)?`<s>${money(p.compare_at_price)}</s><br><strong>${money(p.price)}</strong>`:money(p.price)}</span><div class="admin-actions admin-product-actions"><button class="admin-button secondary edit-product" type="button">Edit</button><button class="admin-button danger delete-product" type="button">Delete</button></div></article>`).join('');
+  const collectionNames=[...new Set(products.map(p=>(p.collection||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+  if(collectionOptions) collectionOptions.innerHTML=collectionNames.map(name=>`<option value="${esc(name)}"></option>`).join('');
+  const filter=document.querySelector('#product-collection-filter');
+  if(filter){const previous=productCollectionFilter;filter.innerHTML='<option value="all">All collections</option>'+collectionNames.map(name=>`<option value="${esc(name)}">${esc(name)}</option>`).join('');productCollectionFilter=collectionNames.includes(previous)?previous:'all';filter.value=productCollectionFilter;filter.onchange=()=>{productCollectionFilter=filter.value;renderProducts()}}
+  const visibleProducts=productCollectionFilter==='all'?products:products.filter(product=>(product.collection||'').trim()===productCollectionFilter);
+  productList.innerHTML=visibleProducts.map(p=>`<article class="admin-product" data-id="${p.id}"><img class="admin-thumb" src="${esc(p.image_url||'')}" alt="" onerror="this.classList.add('image-load-failed')"><div><div class="admin-product-name">${esc(p.name)}</div><div class="admin-product-sub">${p.product_code?`CODE ${esc(p.product_code)} · `:''}${esc(p.category||'Products')}${p.collection?` · ${esc(p.collection)}`:''}</div></div><select class="stock-select" aria-label="Availability for ${esc(p.name)}"><option value="available" ${p.stock_status==='available'?'selected':''}>Available</option><option value="out" ${p.stock_status==='out'?'selected':''}>Out of stock</option><option value="preorder" ${p.stock_status==='preorder'?'selected':''}>Pre-order</option></select><span class="admin-price">${Number(p.compare_at_price)>Number(p.price)?`<s>${money(p.compare_at_price)}</s><br><strong>${money(p.price)}</strong>`:money(p.price)}</span><div class="admin-actions admin-product-actions"><button class="admin-button secondary edit-product" type="button">Edit</button><button class="admin-button danger delete-product" type="button">Delete</button></div></article>`).join('');
   productList.querySelectorAll('.stock-select').forEach(select=>select.addEventListener('change',async event=>{
     const id=event.target.closest('.admin-product').dataset.id;event.target.disabled=true;
     const {error}=await supabase.from('products').update({stock_status:event.target.value}).eq('id',id);
@@ -134,35 +141,51 @@ function renderProducts(){
   }));
   productList.querySelectorAll('.edit-product').forEach(button=>button.addEventListener('click',()=>editProduct(button.closest('.admin-product').dataset.id)));
   productList.querySelectorAll('.delete-product').forEach(button=>button.addEventListener('click',()=>deleteProduct(button.closest('.admin-product').dataset.id)));
-  productList.querySelectorAll('.move-product').forEach(button=>button.addEventListener('click',()=>moveProduct(button.closest('.admin-product').dataset.id,Number(button.dataset.direction))));
 }
-async function moveProduct(id,direction){
-  const from=products.findIndex(product=>product.id===id);
-  const to=from+direction;
-  if(from<0||to<0||to>=products.length)return;
-  const reordered=[...products];
-  const [moving]=reordered.splice(from,1);
-  reordered.splice(to,0,moving);
-  productList.querySelectorAll('.move-product,.stock-select,.edit-product,.delete-product').forEach(control=>control.disabled=true);
-  listStatus.textContent='Saving product order…';
+function getCollectionNames(){
+  const names=[...new Set(products.map(product=>(product.collection||'').trim()).filter(Boolean))];
+  const order=new Map(collectionPhotos.map(photo=>[photo.collection_name,Number(photo.display_order)||0]));
+  return names.sort((a,b)=>{
+    const aOrder=order.has(a)?order.get(a):Number.MAX_SAFE_INTEGER;
+    const bOrder=order.has(b)?order.get(b):Number.MAX_SAFE_INTEGER;
+    return aOrder-bOrder||a.localeCompare(b);
+  });
+}
+function renderCollectionOrder(){
+  const list=document.querySelector('#collection-order-list');
+  if(!list)return;
+  const names=getCollectionNames();
+  list.innerHTML=names.map((name,index)=>`<div class="collection-order-row"><strong>${esc(name)}</strong><div class="admin-order-controls"><button class="move-collection" type="button" data-index="${index}" data-direction="-1" aria-label="Move ${esc(name)} up" title="Move up" ${index===0||collectionOrderSaving||!collectionOrderColumnReady?'disabled':''}>↑</button><button class="move-collection" type="button" data-index="${index}" data-direction="1" aria-label="Move ${esc(name)} down" title="Move down" ${index===names.length-1||collectionOrderSaving||!collectionOrderColumnReady?'disabled':''}>↓</button></div></div>`).join('')||'<p class="admin-status">Collections will appear here when products are assigned to them.</p>';
+  list.querySelectorAll('.move-collection').forEach(button=>button.addEventListener('click',()=>moveCollection(Number(button.dataset.index),Number(button.dataset.direction))));
+}
+async function moveCollection(index,direction){
+  const names=getCollectionNames();
+  const target=index+direction;
+  if(target<0||target>=names.length||collectionOrderSaving)return;
+  [names[index],names[target]]=[names[target],names[index]];
+  collectionOrderSaving=true;
+  const message=document.querySelector('#collection-photo-status');
+  message.textContent='Saving collection order…';message.className='admin-status';renderCollectionOrder();
   try{
-    const updates=await Promise.all(reordered.map((product,index)=>supabase.from('products').update({display_order:index}).eq('id',product.id)));
-    const failed=updates.find(result=>result.error);
-    if(failed)throw new Error(failed.error.message);
-    products=reordered.map((product,index)=>({...product,display_order:index}));
-    renderProducts();
-    listStatus.textContent='Order saved. The public menu will refresh within about 20 seconds.';
+    for(const [position,name] of names.entries()){
+      const existing=collectionPhotos.find(photo=>photo.collection_name===name);
+      const result=existing
+        ? await supabase.from('menu_collection_images').update({display_order:position}).eq('collection_name',name)
+        : await supabase.from('menu_collection_images').insert({collection_name:name,image_url:'',storage_path:'',display_order:position});
+      if(result.error)throw result.error;
+    }
+    await loadCollectionPhotos();
+    message.textContent='Collection order saved. The public menu will refresh shortly.';message.className='admin-status success';
   }catch(error){
-    const message=`Could not save product order: ${error.message}`;
-    await loadProducts();
-    listStatus.textContent=message;
-  }
+    message.textContent=`Could not save collection order: ${error.message}`;message.className='admin-status error';
+    await loadCollectionPhotos();
+  }finally{collectionOrderSaving=false;renderCollectionOrder()}
 }
 function renderCollectionPhotoOptions(){
   const select=document.querySelector('#collection-photo-name');
   if(!select)return;
   const previous=select.value;
-  const names=[...new Set(products.map(product=>(product.collection||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+  const names=getCollectionNames();
   const options=['All Collections',...names];
   select.innerHTML='<option value="">Choose a collection</option>'+options.map(name=>`<option value="${esc(name)}">${esc(name)}</option>`).join('');
   select.value=options.includes(previous)?previous:'';
@@ -170,7 +193,7 @@ function renderCollectionPhotoOptions(){
   const disabled=!collectionPhotoTableReady||!select.value;
   document.querySelector('#collection-photo-file').disabled=disabled;
   document.querySelector('#save-collection-photo').disabled=disabled;
-  showSavedCollectionPhoto();
+  showSavedCollectionPhoto();renderCollectionOrder();
 }
 function renderGalleryInputState(){
   const input=document.querySelector('#product-gallery-images');
@@ -240,15 +263,21 @@ function previewCollectionPhoto(event){
 }
 async function loadCollectionPhotos(){
   const message=document.querySelector('#collection-photo-status');
-  const {data,error}=await supabase.from('menu_collection_images').select('collection_name,image_url,storage_path').order('collection_name');
+  let {data,error}=await supabase.from('menu_collection_images').select('collection_name,image_url,storage_path,display_order').order('display_order').order('collection_name');
+  collectionOrderColumnReady=true;
+  if(error&&/display_order/i.test(error.message||'')){
+    const fallback=await supabase.from('menu_collection_images').select('collection_name,image_url,storage_path').order('collection_name');
+    data=fallback.data?.map(photo=>({...photo,display_order:null}));error=fallback.error;collectionOrderColumnReady=false;
+  }
   if(error){
     collectionPhotoTableReady=false;collectionPhotos=[];
-    message.textContent='Collection photo uploads need one setup step: run supabase/add-collection-photos.sql in your Supabase SQL Editor.';
+    renderCollectionPhotoOptions();
+    message.textContent='Collection photos and ordering need their Supabase setup SQL. Run the migrations listed in SETUP.md.';
     message.className='admin-status error';
     renderCollectionPhotoOptions();return;
   }
   collectionPhotoTableReady=true;collectionPhotos=data||[];
-  message.textContent='Collection photos appear on the public menu automatically.';message.className='admin-status';
+  message.textContent=collectionOrderColumnReady?'Collection photos appear on the public menu automatically.':'Run supabase/add-collection-order.sql to enable collection reordering.';message.className=collectionOrderColumnReady?'admin-status':'admin-status error';
   renderCollectionPhotoOptions();
 }
 async function saveCollectionPhoto(event){

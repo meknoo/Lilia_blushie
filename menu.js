@@ -5,6 +5,9 @@ const grid = document.querySelector('#product-grid');
 const filters = document.querySelector('#filters');
 const collectionFilters = document.querySelector('#collection-filters');
 const searchInput = document.querySelector('#search');
+const searchToggle=document.querySelector('#search-toggle');
+const searchPanel=document.querySelector('#search-panel');
+const searchClose=document.querySelector('#search-close');
 const notice = document.querySelector('#notice');
 const emptyState = document.querySelector('#empty-state');
 const activeHeading = document.querySelector('#active-filter-heading');
@@ -16,6 +19,7 @@ let activeCategory = 'all';
 let activeCollection = 'all';
 let searchTerm = '';
 let collectionImages=new Map();
+let collectionOrder=new Map();
 let productGalleryImages=new Map();
 let currentProductPhotos=[];
 let currentProductPhotoIndex=0;
@@ -33,7 +37,7 @@ function formatPrice(value) {
   try { return new Intl.NumberFormat(undefined,{style:'currency',currency:config.currency||'USD'}).format(Number(value)||0); }
   catch { return `${config.currency||'$'} ${Number(value||0).toFixed(2)}`; }
 }
-function displayStatus(status) { return status === 'out' ? 'Out of stock' : 'Unavailable'; }
+function displayStatus(status) { return status === 'out' ? 'Out of stock' : status === 'preorder' ? 'Available for pre-order — place your order now.' : 'Unavailable'; }
 function brandMarkup(name) {
   const words=(name||'GOOD THINGS').trim().split(/\s+/);
   const first=words.shift()||'GOOD';
@@ -83,8 +87,10 @@ async function loadProducts() {
     products=[]; renderFilters(); renderProducts(); return;
   }
   products=data||[];
-  const {data:collectionImageData,error:collectionImageError}=await supabase.from('menu_collection_images').select('collection_name,image_url');
+  let {data:collectionImageData,error:collectionImageError}=await supabase.from('menu_collection_images').select('collection_name,image_url,display_order');
+  if(collectionImageError&&/display_order/i.test(collectionImageError.message||'')){const fallback=await supabase.from('menu_collection_images').select('collection_name,image_url');collectionImageData=fallback.data?.map(item=>({...item,display_order:null}));collectionImageError=fallback.error}
   collectionImages=new Map((collectionImageError?[]:(collectionImageData||[])).map(item=>[item.collection_name,item.image_url]));
+  collectionOrder=new Map((collectionImageError?[]:(collectionImageData||[])).filter(item=>item.display_order!==null).map(item=>[item.collection_name,Number(item.display_order)]));
   const {data:galleryData,error:galleryError}=await supabase.from('product_gallery_images').select('product_id,image_url,display_order').order('display_order').order('created_at');
   productGalleryImages=new Map();
   if(!galleryError)for(const photo of galleryData||[]){const key=String(photo.product_id);const photos=productGalleryImages.get(key)||[];photos.push(photo);productGalleryImages.set(key,photos)}
@@ -95,7 +101,7 @@ async function loadProducts() {
 function renderFilters() {
   const visibleProducts=availableProducts();
   const categories=[...new Set(visibleProducts.map(p=>normalizeCategory(p.category)).filter(Boolean))];
-  const collections=[...new Set(products.map(p=>(p.collection||'').trim()).filter(Boolean))].sort();
+  const collections=[...new Set(products.map(p=>(p.collection||'').trim()).filter(Boolean))].sort((a,b)=>(collectionOrder.get(a)??Number.MAX_SAFE_INTEGER)-(collectionOrder.get(b)??Number.MAX_SAFE_INTEGER)||a.localeCompare(b));
   if(activeCategory!=='all'&&!categories.includes(activeCategory)) activeCategory='all';
   if(activeCollection!=='all'&&!collections.includes(activeCollection)) activeCollection='all';
   filters.innerHTML=`<button class="filter ${activeCategory==='all'?'active':''}" data-category="all">All types</button>`+categories.map(category=>`<button class="filter ${activeCategory===category?'active':''}" data-category="${escapeHTML(category)}">${escapeHTML(categoryLabel(category))}</button>`).join('');
@@ -205,11 +211,12 @@ function renderProducts() {
       const index=photoIndex++;
       const pic=p.image_url?`<img src="${escapeHTML(p.image_url)}" alt="${escapeHTML(p.name)}" loading="lazy">`:`<div class="photo-placeholder ${['','alt','third'][index%3]}">${['✳','G','+'][index%3]}</div>`;
       const isUnavailable=p.stock_status==='out'||p.stock_status==='unavailable';
+      const preorder=p.stock_status==='preorder';
       const salePrice=Number(p.price)||0;
       const originalPrice=Number(p.compare_at_price)||0;
       const hasSale=originalPrice>salePrice;
       const priceMarkup=hasSale?`<span class="price-stack"><s class="original-price">${formatPrice(originalPrice)}</s><strong class="sale-price">${formatPrice(salePrice)}</strong></span>`:`<span class="product-price">${formatPrice(salePrice)}</span>`;
-      return `<article class="product-card" data-product-id="${escapeHTML(p.id)}" data-status="${escapeHTML(p.stock_status)}" tabindex="0" role="button" aria-label="View details for ${escapeHTML(p.name)}"><div class="product-photo">${pic}${isUnavailable?`<div class="status-overlay"><span>${displayStatus(p.stock_status)}</span></div>`:''}</div><div class="product-meta"><h3 class="product-name">${escapeHTML(p.name)}</h3>${p.product_code?.trim()?`<p class="product-code">CODE: ${escapeHTML(p.product_code.trim())}</p>`:''}<div class="product-card-prices">${priceMarkup}</div>${p.description?.trim()?`<p class="product-description">${escapeHTML(p.description.trim())}</p>`:''}</div></article>`;
+      return `<article class="product-card" data-product-id="${escapeHTML(p.id)}" data-status="${escapeHTML(p.stock_status)}" tabindex="0" role="button" aria-label="View details for ${escapeHTML(p.name)}${preorder?', available for pre-order':''}"><div class="product-photo">${pic}${isUnavailable?`<div class="status-overlay"><span>${displayStatus(p.stock_status)}</span></div>`:''}${preorder?'<span class="preorder-badge">PRE-ORDER</span>':''}</div><div class="product-meta"><h3 class="product-name">${escapeHTML(p.name)}</h3>${p.product_code?.trim()?`<p class="product-code">CODE: ${escapeHTML(p.product_code.trim())}</p>`:''}<div class="product-card-prices">${priceMarkup}</div>${p.description?.trim()?`<p class="product-description">${escapeHTML(p.description.trim())}</p>`:''}</div></article>`;
   };
   if(activeCollection!=='all') {
     const cards=visible.map(renderCard).join('');
@@ -249,6 +256,7 @@ function openProductDetails(product){
   metaElement.textContent=meta;metaElement.hidden=!meta;
   const statusElement=document.querySelector('#product-dialog-status');
   statusElement.textContent=product.stock_status==='available'?'':displayStatus(product.stock_status);
+  statusElement.classList.toggle('preorder',product.stock_status==='preorder');
   statusElement.hidden=!statusElement.textContent;
   productDialog.showModal();
 }
@@ -303,6 +311,20 @@ document.querySelector('.product-dialog-close').addEventListener('click',()=>pro
 productDialog.addEventListener('click',event=>{if(event.target===productDialog)productDialog.close()});
 
 document.querySelector('[data-show-collections]').addEventListener('click',()=>document.querySelector('#collection-showcase [data-showcase-collection="all"]')?.click());
+function setSearchOpen(open){
+  const controls=document.querySelector('#shop-nav-controls');
+  controls.classList.toggle('search-open',open);
+  searchPanel.hidden=!open;
+  searchToggle.hidden=open;
+  searchToggle.setAttribute('aria-expanded',String(open));
+  if(open)searchInput.focus();
+}
+searchToggle.addEventListener('click',()=>setSearchOpen(true));
+searchClose.addEventListener('click',()=>{
+  searchInput.value='';searchTerm='';renderFilters();renderProducts();setSearchOpen(false);
+});
+searchPanel.addEventListener('submit',event=>event.preventDefault());
+searchInput.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();searchClose.click()}});
 searchInput.addEventListener('input',()=>{searchTerm=searchInput.value.trim().toLowerCase();renderFilters();renderProducts()});
 document.title=`${config.shopName||'GOOD THINGS'} · Product Menu`;
 document.querySelector('#shop-name').textContent=config.shopName||'GOOD THINGS';

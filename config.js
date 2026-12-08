@@ -5,6 +5,6 @@ export const config = {
   supabaseUrl: "https://cvgojnotmubzzhbscsnv.supabase.co",
   supabasePublishableKey: "sb_publishable_VdQmk_xVf04Fa9SWVM4G3Q_752YJ8Fj",
   shopName: "Lilia Blushie",
-  tagline: "Soft touch sweet blush♡.",
+  tagline: "🎀Authentic beauty products ✨",
   currency: "USD"
 };
