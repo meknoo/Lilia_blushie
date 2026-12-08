@@ -263,3 +263,37 @@ main,.intro,.intro-copy,.social-profile-card{min-width:0;max-width:100%}
   .social-profile-copy{width:100%;overflow-wrap:anywhere}
   .social-profile-stats{justify-content:center;gap:7px 14px}
 }
+/* Keep the search control anchored before the category chips as they wrap. */
+@media(max-width:850px){
+  .shop-nav-controls{display:grid;grid-template-columns:42px minmax(0,1fr);align-items:start;gap:8px}
+  .shop-nav .category-showcase{grid-column:2;grid-row:1;display:flex;flex-wrap:wrap;justify-content:flex-start;align-content:flex-start;min-width:0;width:100%;overflow:visible}
+  .shop-search-toggle{grid-column:1;grid-row:1}
+  .shop-nav-controls.search-open .search-panel{grid-column:1/-1;grid-row:1}
+}
+@media(max-width:600px){
+  .social-profile-card{flex-direction:row;align-items:center;text-align:left;gap:12px;padding:14px 11px}
+  .social-avatar-crop{flex:0 0 90px;width:90px}
+  .social-profile-copy{width:auto;flex:1;font-size:10px}
+  .social-profile-copy h2{font-size:16px}
+  .social-profile-name{margin:5px 0 8px}
+  .social-profile-stats{justify-content:flex-start;gap:4px 9px;margin-bottom:8px;font-size:9px}
+  .social-profile-bio{font-size:9px;line-height:1.4}
+  .social-profile-links{margin-top:6px;font-size:9px}
+  .social-avatar-crop img{left:-45%;top:-67%;width:515%;height:auto}
+}
+
+/* Return to the original profile banner and keep mobile categories on one swipeable row. */
+.social-profile-card{display:none!important}
+.page-info-screenshot{display:block;grid-column:1/-1;width:100%;max-width:100%;height:auto;object-fit:contain;margin:10px 0 24px;border-radius:14px;box-shadow:0 8px 24px #49383b12}
+.shop-nav{background:linear-gradient(90deg,#f9e8eb,#fff6f6,#f9e8eb)}
+@media(max-width:850px){
+  .shop-nav-controls{display:flex;flex-wrap:nowrap;align-items:center;gap:8px;min-width:0}
+  .shop-nav .category-showcase{display:flex;flex:1 1 auto;flex-wrap:nowrap;justify-content:flex-start;min-width:0;overflow-x:auto;white-space:nowrap}
+  .shop-nav .category-tile{flex:0 0 auto}
+  .shop-nav-controls.search-open .search-panel{flex:1 1 auto;min-width:0}
+}
+@media(max-width:600px){
+  .page-info-screenshot{margin:4px 0 18px;border-radius:11px}
+  .shop-nav-controls{flex-direction:row;flex-wrap:nowrap;align-items:center}
+  .shop-nav .category-showcase{width:auto;flex:1 1 auto;flex-wrap:nowrap;overflow-x:auto;margin:0;padding:0}
+}
