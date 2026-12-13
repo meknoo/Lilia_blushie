@@ -17,6 +17,7 @@ const cartItemsElement=document.querySelector('#cart-items');
 const cartCheckoutForm=document.querySelector('#cart-checkout-form');
 const cartCountElement=document.querySelector('#cart-count');
 const checkoutLanguageSelect=document.querySelector('#checkout-language');
+const DELIVERY_FEE=2.50;
 const hasConnection = Boolean(config.supabaseUrl && config.supabasePublishableKey);
 const supabase = hasConnection ? createClient(config.supabaseUrl, config.supabasePublishableKey) : null;
 let products = [];
@@ -41,8 +42,8 @@ const demoProducts = [
 
 function escapeHTML(value='') { return String(value).replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char])); }
 const checkoutCopy={
-  en:{checkout:'Checkout',itemsSubtotal:'Items subtotal',deliveryFee:'Delivery fee',confirmTelegram:'Confirm in Telegram',estimatedTotal:'Estimated total',confirmAvailability:'We’ll confirm item availability and the delivery fee before payment.',name:'Name',phone:'Phone Number',location:'Location',loveNote:'Love Note (Optional)',delivery:'Delivery',vet:'VET (វិរៈប៊ុនថាំ)',metfone:'Metfone Express',deliveryDisclaimer:'Delivery times are estimates and depend on the courier’s processing. Thank you for understanding.',additionalNote:'Additional Note (Optional)',paymentMethod:'Payment method',cod:'Cash on delivery',aba:'ABA KHQR transfer',codHint:'Pay when your order is delivered.',abaHint:'Send your order first. Pay after the shop confirms availability and the delivery total. The shop will verify payment manually.',telegramIntro:'Continuing opens Telegram with your order details. Review the message and tap Send to place your order.',placeOrder:'Place order in Telegram',continueShopping:'Continue shopping',namePlaceholder:'Name for delivery',phonePlaceholder:'Phone number',locationPlaceholder:'Your delivery location',loveNotePlaceholder:'Write a message to include with your gift set',additionalNotePlaceholder:'For example: two notes in the gift set or an extra bag.',chooseDelivery:'Choose a delivery option to see its estimated arrival and delivery details.',vetGuidance:'VET delivery takes about 1–3 days. You’ll need to collect the parcel from your chosen VET branch. Please include the branch name in your location.',metfoneGuidance:'Metfone Express delivers to your home in about 1–2 days.'},
-  km:{checkout:'ការបញ្ជាទិញ',itemsSubtotal:'តម្លៃសរុបទំនិញ',deliveryFee:'ថ្លៃដឹកជញ្ជូន',confirmTelegram:'បញ្ជាក់តាម Telegram',estimatedTotal:'តម្លៃសរុបប៉ាន់ស្មាន',confirmAvailability:'ហាងនឹងបញ្ជាក់ពីស្ថានភាពទំនិញ និងថ្លៃដឹកជញ្ជូន មុនពេលបង់ប្រាក់។',name:'ឈ្មោះ',phone:'លេខទូរស័ព្ទ',location:'ទីតាំង',loveNote:'សារជូនពរ (មិនបាច់បំពេញ)',delivery:'ការដឹកជញ្ជូន',vet:'VET (វិរៈប៊ុនថាំ)',metfone:'Metfone Express',deliveryDisclaimer:'រយៈពេលដឹកជញ្ជូនអាចលឿន ឬយឺត អាស្រ័យលើដំណើរការរបស់ក្រុមហ៊ុនដឹកជញ្ជូន។ សូមអរគុណចំពោះការយោគយល់។',additionalNote:'កំណត់ចំណាំបន្ថែម (មិនបាច់បំពេញ)',paymentMethod:'វិធីបង់ប្រាក់',cod:'បង់ប្រាក់ពេលទទួលទំនិញ',aba:'ផ្ទេរតាម ABA KHQR',codHint:'បង់ប្រាក់នៅពេលទទួលទំនិញ។',abaHint:'សូមផ្ញើការបញ្ជាទិញជាមុន។ បង់ប្រាក់បន្ទាប់ពីហាងបញ្ជាក់ថាមានទំនិញ និងថ្លៃដឹកជញ្ជូន។ ហាងនឹងផ្ទៀងផ្ទាត់ការបង់ប្រាក់ដោយដៃ។',telegramIntro:'ចុចបន្តដើម្បីបើក Telegram ជាមួយព័ត៌មានការបញ្ជាទិញ។ សូមពិនិត្យសារ រួចចុច Send ដើម្បីផ្ញើការបញ្ជាទិញ។',placeOrder:'បញ្ជាទិញតាម Telegram',continueShopping:'បន្តទិញទំនិញ',namePlaceholder:'ឈ្មោះសម្រាប់ការដឹកជញ្ជូន',phonePlaceholder:'លេខទូរស័ព្ទ',locationPlaceholder:'ទីតាំងដឹកជញ្ជូន',loveNotePlaceholder:'សរសេរសារជូនពរដើម្បីដាក់ក្នុងឈុតអំណោយ',additionalNotePlaceholder:'ឧទាហរណ៍៖ សារជូនពរ ២ សន្លឹក ឬថង់បន្ថែម។',chooseDelivery:'ជ្រើសរើសវិធីដឹកជញ្ជូន ដើម្បីមើលពេលវេលា និងព័ត៌មានដឹកជញ្ជូន។',vetGuidance:'VET ចំណាយពេលប្រហែល ១–៣ ថ្ងៃ។ អ្នកត្រូវទៅយកទំនិញនៅសាខា VET ដែលអ្នកជ្រើសរើស។ សូមបញ្ចូលឈ្មោះសាខានៅក្នុងទីតាំង។',metfoneGuidance:'Metfone Express ដឹកជញ្ជូនដល់ផ្ទះក្នុងរយៈពេលប្រហែល ១–២ ថ្ងៃ។'}
+  en:{checkout:'Checkout',itemsSubtotal:'Items subtotal',deliveryFee:'Delivery fee',estimatedTotal:'Estimated total',confirmAvailability:'We’ll confirm item availability before you send the ABA payment.',name:'Name',phone:'Phone Number',location:'Location',loveNote:'Love Note (Optional)',delivery:'Delivery',vet:'VET (វិរៈប៊ុនថាំ)',metfone:'Metfone Express',deliveryDisclaimer:'Delivery times are estimates and depend on the courier’s processing. Thank you for understanding.',additionalNote:'Additional Note (Optional)',paymentMethod:'Payment method',aba:'ABA KHQR transfer',abaHint:'Send your order first. Pay after the shop confirms availability and the delivery total. The shop will verify payment manually.',telegramIntro:'Continuing opens Telegram with your order details. Review the message and tap Send to place your order.',placeOrder:'Place order in Telegram',continueShopping:'Continue shopping',namePlaceholder:'Name for delivery',phonePlaceholder:'Phone number',locationPlaceholder:'Your delivery location',loveNotePlaceholder:'Write your message here',additionalNotePlaceholder:'',chooseDelivery:'Choose a delivery option to see its estimated arrival and delivery details.',vetGuidance:'VET delivery takes about 1–3 days. You’ll need to collect the parcel from your chosen VET branch. Please include the branch name in your location.',metfoneGuidance:'Metfone Express delivers to your home in about 1–2 days.'},
+  km:{checkout:'ការបញ្ជាទិញ',itemsSubtotal:'តម្លៃសរុបទំនិញ',deliveryFee:'ថ្លៃដឹកជញ្ជូន',estimatedTotal:'តម្លៃសរុបប៉ាន់ស្មាន',confirmAvailability:'ហាងនឹងបញ្ជាក់ថាមានទំនិញ មុនពេលអ្នកបង់ប្រាក់តាម ABA។',name:'ឈ្មោះ',phone:'លេខទូរស័ព្ទ',location:'ទីតាំង',loveNote:'សារជូនពរ (មិនបាច់បំពេញ)',delivery:'ការដឹកជញ្ជូន',vet:'VET (វិរៈប៊ុនថាំ)',metfone:'Metfone Express',deliveryDisclaimer:'រយៈពេលដឹកជញ្ជូនអាចលឿន ឬយឺត អាស្រ័យលើដំណើរការរបស់ក្រុមហ៊ុនដឹកជញ្ជូន។ សូមអរគុណចំពោះការយោគយល់។',additionalNote:'កំណត់ចំណាំបន្ថែម (មិនបាច់បំពេញ)',paymentMethod:'វិធីបង់ប្រាក់',aba:'ផ្ទេរតាម ABA KHQR',abaHint:'សូមផ្ញើការបញ្ជាទិញជាមុន។ បង់ប្រាក់បន្ទាប់ពីហាងបញ្ជាក់ថាមានទំនិញ និងថ្លៃដឹកជញ្ជូន។ ហាងនឹងផ្ទៀងផ្ទាត់ការបង់ប្រាក់ដោយដៃ។',telegramIntro:'ចុចបន្តដើម្បីបើក Telegram ជាមួយព័ត៌មានការបញ្ជាទិញ។ សូមពិនិត្យសារ រួចចុច Send ដើម្បីផ្ញើការបញ្ជាទិញ។',placeOrder:'បញ្ជាទិញតាម Telegram',continueShopping:'បន្តទិញទំនិញ',namePlaceholder:'ឈ្មោះសម្រាប់ការដឹកជញ្ជូន',phonePlaceholder:'លេខទូរស័ព្ទ',locationPlaceholder:'ទីតាំងដឹកជញ្ជូន',loveNotePlaceholder:'សរសេរសាររបស់អ្នកនៅទីនេះ',additionalNotePlaceholder:'',chooseDelivery:'ជ្រើសរើសវិធីដឹកជញ្ជូន ដើម្បីមើលពេលវេលា និងព័ត៌មានដឹកជញ្ជូន។',vetGuidance:'VET ចំណាយពេលប្រហែល ១–៣ ថ្ងៃ។ អ្នកត្រូវទៅយកទំនិញនៅសាខា VET ដែលអ្នកជ្រើសរើស។ សូមបញ្ចូលឈ្មោះសាខានៅក្នុងទីតាំង។',metfoneGuidance:'Metfone Express ដឹកជញ្ជូនដល់ផ្ទះក្នុងរយៈពេលប្រហែល ១–២ ថ្ងៃ។'}
 };
 function updateCheckoutLanguage(language=checkoutLanguageSelect.value){
   const copy=checkoutCopy[language]||checkoutCopy.en;
@@ -64,7 +65,7 @@ function locationPlaceholderCopy(copy=checkoutCopy[checkoutLanguageSelect.value]
   return copy.locationPlaceholder;
 }
 function checkoutCheckoutPaymentHint(copy=checkoutCopy[checkoutLanguageSelect.value]||checkoutCopy.en){
-  return cartCheckoutForm.querySelector('[name="payment_method"][value="aba"]').checked?copy.abaHint:copy.codHint;
+  return copy.abaHint;
 }
 function readSavedCart(){
   try{
@@ -91,7 +92,8 @@ function renderCart(){
   }).join('');
   const total=entries.reduce((sum,{product,quantity})=>sum+(Number(product.price)||0)*quantity,0);
   document.querySelector('#cart-subtotal').textContent=formatPrice(total);
-  document.querySelector('#cart-total').textContent=`${formatPrice(total)} + delivery`;
+  document.querySelector('#cart-delivery-fee').textContent=formatPrice(DELIVERY_FEE);
+  document.querySelector('#cart-total').textContent=formatPrice(total+DELIVERY_FEE);
 }
 function addToCart(product){
   if(!product||product.stock_status==='out'||product.stock_status==='unavailable')return;
@@ -408,10 +410,6 @@ cartItemsElement.addEventListener('click',event=>{
   saveCart();
 });
 cartCheckoutForm.querySelectorAll('[name="delivery_method"]').forEach(option=>option.addEventListener('change',()=>updateCheckoutLanguage()));
-cartCheckoutForm.querySelectorAll('[name="payment_method"]').forEach(option=>option.addEventListener('change',()=>{
-  updateCheckoutLanguage();
-  document.querySelector('#aba-payment-panel').hidden=!cartCheckoutForm.querySelector('[name="payment_method"][value="aba"]').checked;
-}));
 checkoutLanguageSelect.addEventListener('change',()=>{
   try{localStorage.setItem('lilia-blushie-checkout-language',checkoutLanguageSelect.value)}catch{}
   updateCheckoutLanguage();
@@ -447,10 +445,11 @@ cartCheckoutForm.addEventListener('submit',event=>{
   const loveNote=String(fields.get('love_note')||'').trim();
   const orderNote=String(fields.get('order_note')||'').trim();
   const total=entries.reduce((sum,{product,quantity})=>sum+(Number(product.price)||0)*quantity,0);
+  const estimatedTotal=total+DELIVERY_FEE;
   const isKhmer=checkoutLanguageSelect.value==='km';
   const orderCopy=isKhmer
-    ?{hello:`សួស្តី ${config.shopName||'Lilia Blushie'}! ខ្ញុំចង់ធ្វើការបញ្ជាទិញ៖`,paymentABA:'ABA KHQR — ខ្ញុំនឹងបង់ប្រាក់បន្ទាប់ពីហាងបញ្ជាក់ថាមានទំនិញ និងថ្លៃដឹកជញ្ជូន',paymentCOD:'បង់ប្រាក់ពេលទទួលទំនិញ',name:'ឈ្មោះ',phone:'លេខទូរស័ព្ទ',location:'ទីតាំង',delivery:'ការដឹកជញ្ជូន',loveNote:'សារជូនពរសម្រាប់ឈុតអំណោយ',additionalNote:'កំណត់ចំណាំបន្ថែម',items:'ទំនិញ៖',preorder:'កុម្ម៉ង់ទុក',itemTotal:'តម្លៃសរុបទំនិញ',paymentProof:'ខ្ញុំនឹងផ្ញើភស្តុតាងបង់ប្រាក់នៅទីនេះបន្ទាប់ពីបង់រួច។',confirm:'សូមបញ្ជាក់ថាមានទំនិញ និងតម្លៃសរុប រួមទាំងថ្លៃដឹកជញ្ជូន។'}
-    :{hello:`Hello ${config.shopName||'Lilia Blushie'}! I’d like to place an order:`,paymentABA:'ABA KHQR — I will pay after you confirm availability and the delivery total',paymentCOD:'Cash on delivery',name:'Name',phone:'Phone',location:'Location',delivery:'Delivery',loveNote:'Love note for gift set',additionalNote:'Additional note',items:'Items:',preorder:'PRE-ORDER',itemTotal:'Item total',paymentProof:'I will send payment confirmation here after paying.',confirm:'Please confirm availability and the final total including delivery.'};
+    ?{hello:`សួស្តី ${config.shopName||'Lilia Blushie'}! ខ្ញុំចង់ធ្វើការបញ្ជាទិញ៖`,paymentABA:'ABA KHQR — ខ្ញុំនឹងបង់ប្រាក់បន្ទាប់ពីហាងបញ្ជាក់ថាមានទំនិញ និងថ្លៃដឹកជញ្ជូន',name:'ឈ្មោះ',phone:'លេខទូរស័ព្ទ',location:'ទីតាំង',delivery:'ការដឹកជញ្ជូន',loveNote:'សារជូនពរ',additionalNote:'កំណត់ចំណាំបន្ថែម',items:'ទំនិញ៖',preorder:'កុម្ម៉ង់ទុក',itemTotal:'តម្លៃសរុបទំនិញ',deliveryFee:'ថ្លៃដឹកជញ្ជូន',estimatedTotal:'តម្លៃសរុបប៉ាន់ស្មាន',paymentProof:'ខ្ញុំនឹងផ្ញើភស្តុតាងបង់ប្រាក់នៅទីនេះបន្ទាប់ពីបង់រួច។',confirm:'សូមបញ្ជាក់ថាមានទំនិញ មុនពេលខ្ញុំបង់ប្រាក់។'}
+    :{hello:`Hello ${config.shopName||'Lilia Blushie'}! I’d like to place an order:`,paymentABA:'ABA KHQR — I will pay after you confirm availability and the delivery total',name:'Name',phone:'Phone',location:'Location',delivery:'Delivery',loveNote:'Love Note',additionalNote:'Additional note',items:'Items:',preorder:'PRE-ORDER',itemTotal:'Item subtotal',deliveryFee:'Delivery fee',estimatedTotal:'Estimated total',paymentProof:'I will send payment confirmation here after paying.',confirm:'Please confirm availability before I pay.'};
   const lines=entries.map(({product,quantity})=>`• ${product.name}${product.stock_status==='preorder'?` [${orderCopy.preorder}]`:''} × ${quantity} — ${formatPrice((Number(product.price)||0)*quantity)}`);
   const message=[
     orderCopy.hello,
@@ -467,6 +466,8 @@ cartCheckoutForm.addEventListener('submit',event=>{
     orderCopy.items,
     ...lines,
     `${orderCopy.itemTotal}: ${formatPrice(total)}`,
+    `${orderCopy.deliveryFee}: ${formatPrice(DELIVERY_FEE)}`,
+    `${orderCopy.estimatedTotal}: ${formatPrice(estimatedTotal)}`,
     '',
     ...(isABA?[orderCopy.paymentProof]:[]),
     orderCopy.confirm
