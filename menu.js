@@ -487,7 +487,12 @@ cartCheckoutForm.addEventListener('submit',event=>{
     error.hidden=false;
     return;
   }
-  window.location.assign(`https://t.me/${encodeURIComponent(username)}?text=${encodeURIComponent(message)}`);
+  const encodedUsername=encodeURIComponent(username);
+  const encodedMessage=encodeURIComponent(message);
+  window.location.assign(`tg://resolve?domain=${encodedUsername}&text=${encodedMessage}`);
+  window.setTimeout(()=>{
+    if(!document.hidden)window.location.assign(`https://t.me/${encodedUsername}?text=${encodedMessage}`);
+  },1200);
 });
 
 document.querySelector('[data-show-collections]').addEventListener('click',()=>document.querySelector('#collection-showcase [data-showcase-collection="all"]')?.click());
