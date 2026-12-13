@@ -16,7 +16,6 @@ const cartDialog=document.querySelector('#cart-dialog');
 const cartItemsElement=document.querySelector('#cart-items');
 const cartCheckoutForm=document.querySelector('#cart-checkout-form');
 const cartCountElement=document.querySelector('#cart-count');
-const paymentMethodSelect=cartCheckoutForm.elements.payment_method;
 const hasConnection = Boolean(config.supabaseUrl && config.supabasePublishableKey);
 const supabase = hasConnection ? createClient(config.supabaseUrl, config.supabasePublishableKey) : null;
 let products = [];
@@ -64,7 +63,8 @@ function renderCart(){
     return `<article class="cart-item"><div class="cart-thumb">${image}</div><div class="cart-item-info"><strong>${escapeHTML(product.name)}</strong><span>${isPreorder?'Pre-order · ':''}${formatPrice(product.price)} each</span>${product.stock_status==='out'||product.stock_status==='unavailable'?'<em>This item is now out of stock.</em>':''}</div><div class="cart-quantity" aria-label="Quantity for ${escapeHTML(product.name)}"><button type="button" data-cart-action="decrease" data-product-id="${escapeHTML(id)}" aria-label="Decrease quantity">−</button><span>${quantity}</span><button type="button" data-cart-action="increase" data-product-id="${escapeHTML(id)}" aria-label="Increase quantity" ${product.stock_status==='out'||product.stock_status==='unavailable'?'disabled':''}>+</button><button class="cart-remove" type="button" data-cart-action="remove" data-product-id="${escapeHTML(id)}" aria-label="Remove ${escapeHTML(product.name)}">×</button></div></article>`;
   }).join('');
   const total=entries.reduce((sum,{product,quantity})=>sum+(Number(product.price)||0)*quantity,0);
-  document.querySelector('#cart-total').textContent=formatPrice(total);
+  document.querySelector('#cart-subtotal').textContent=formatPrice(total);
+  document.querySelector('#cart-total').textContent=`${formatPrice(total)} + delivery`;
 }
 function addToCart(product){
   if(!product||product.stock_status==='out'||product.stock_status==='unavailable')return;
@@ -380,13 +380,19 @@ cartItemsElement.addEventListener('click',event=>{
   }
   saveCart();
 });
-paymentMethodSelect.addEventListener('change',()=>{
-  const usingABA=paymentMethodSelect.value==='aba';
+cartCheckoutForm.querySelectorAll('[name="delivery_method"]').forEach(option=>option.addEventListener('change',()=>{
+  const guidance=document.querySelector('#delivery-guidance');
+  guidance.textContent=option.value.startsWith('VET')
+    ?'We’ll confirm the estimated arrival and whether you need to collect the parcel from a VET branch after you place your order.'
+    :'We’ll confirm the estimated arrival and whether this order will be delivered to your location or needs branch pickup after you place your order.';
+}));
+cartCheckoutForm.querySelectorAll('[name="payment_method"]').forEach(option=>option.addEventListener('change',()=>{
+  const usingABA=option.value==='aba'&&option.checked;
   document.querySelector('#payment-hint').textContent=usingABA
-    ?'Send your order first. Pay the confirmed total with the KHQR below after the shop confirms your order.'
-    :'You’ll pay when your order is delivered.';
-  document.querySelector('#aba-payment-panel').hidden=!usingABA;
-});
+    ?'Send your order first. Pay the confirmed total after the shop confirms your order.'
+    :'Pay when your order is delivered.';
+  document.querySelector('#aba-payment-panel').hidden=!cartCheckoutForm.querySelector('[name="payment_method"][value="aba"]').checked;
+}));
 cartCheckoutForm.addEventListener('submit',event=>{
   event.preventDefault();
   const entries=cartProducts();
@@ -406,6 +412,11 @@ cartCheckoutForm.addEventListener('submit',event=>{
   }
   const fields=new FormData(cartCheckoutForm);
   const isABA=fields.get('payment_method')==='aba';
+  const customerName=String(fields.get('customer_name')||'').trim();
+  const customerPhone=String(fields.get('customer_phone')||'').trim();
+  const deliveryLocation=String(fields.get('delivery_location')||'').trim();
+  const deliveryMethod=String(fields.get('delivery_method')||'').trim();
+  const orderNote=String(fields.get('order_note')||'').trim();
   const total=entries.reduce((sum,{product,quantity})=>sum+(Number(product.price)||0)*quantity,0);
   const lines=entries.map(({product,quantity})=>`• ${product.name}${product.stock_status==='preorder'?' [PRE-ORDER]':''} × ${quantity} — ${formatPrice((Number(product.price)||0)*quantity)}`);
   const message=[
@@ -413,11 +424,16 @@ cartCheckoutForm.addEventListener('submit',event=>{
     '',
     `Payment: ${isABA?'ABA KHQR — I will pay after you confirm availability and the delivery total':'Cash on delivery'}`,
     '',
+    `Name: ${customerName}`,
+    `Phone: ${customerPhone}`,
+    `Location: ${deliveryLocation}`,
+    `Delivery: ${deliveryMethod}`,
+    ...(orderNote?[`Note: ${orderNote}`]:[]),
+    '',
     'Items:',
     ...lines,
     `Item total: ${formatPrice(total)}`,
     '',
-    'I will send my name, phone number, and delivery location here.',
     ...(isABA?['I will send payment confirmation here after paying.']:[]),
     'Please confirm availability and the final total including delivery.'
   ].join('\n');
