@@ -39,7 +39,8 @@ export const config = {
   supabasePublishableKey: "YOUR-PUBLISHABLE-KEY",
   shopName: "Lilia Blushie",
   tagline: "Your short message here.",
-  currency: "USD"
+  currency: "USD",
+  telegramUsername: "your-shop-username"
 };
 ```
 
@@ -62,3 +63,9 @@ If the site is not connected yet, the public menu displays sample products in pr
 Push this folder to the GitHub repository connected to Vercel. Commit the site files including `config.js` (it contains only the public Supabase URL/key, never the secret key). Vercel automatically deploys commits to the connected production branch. After the first deploy, use the Vercel URL to visit the menu and add `/admin.html` for the admin login.
 
 After that, normal menu updates happen in the admin page: sign in, change availability to **Available**, **Out of stock**, or **Pre-order**, add/edit a product, or upload photos. Preorder products stay bright and show a **PRE-ORDER** badge; opening one explains that it is available to order in advance. The product cover photo appears on its card; any extra photos appear in the click-to-view product gallery. Collection covers are managed under **Collection photos**. Product codes are optional; enter the item code (for example, `2000469`) and it will appear on the public product card for customers to quote. Product, stock, and photo updates go straight to Supabase, so there is no code edit, GitHub commit, or Vercel redeploy for these changes. Existing databases need the one-time `supabase/add-collection-photos.sql`, `supabase/add-product-gallery.sql`, and `supabase/add-preorder-availability.sql` migrations for photo and preorder support.
+
+## Customer orders
+
+Customers can open a product, add it to their bag, select cash on delivery or ABA KHQR, and continue to the Telegram username in `config.js`. Telegram opens a prepared order message; the customer must tap **Send**. Ask them to add their name, phone number, and delivery location in that message. The bag is stored only in the customer's browser; checkout does not save customer details or orders in Supabase.
+
+ABA payment is manual in this launch flow. The checkout displays `assets/aba-khqr.jpg`; customers should send their order first and pay after the shop confirms availability and delivery total. Confirm the payment manually in Telegram. Automatic ABA PayWay checkout needs an ABA PayWay merchant setup and server-side credentials; never put ABA secret/API keys in `config.js` or other browser files.

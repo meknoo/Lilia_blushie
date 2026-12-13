@@ -6,5 +6,6 @@ export const config = {
   supabasePublishableKey: "sb_publishable_VdQmk_xVf04Fa9SWVM4G3Q_752YJ8Fj",
   shopName: "Lilia Blushie",
   tagline: "🎀Authentic beauty products ✨",
-  currency: "USD"
+  currency: "USD",
+  telegramUsername: "LiliaBlushie"
 };

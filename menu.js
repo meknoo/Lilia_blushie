@@ -12,6 +12,11 @@ const notice = document.querySelector('#notice');
 const emptyState = document.querySelector('#empty-state');
 const activeHeading = document.querySelector('#active-filter-heading');
 const productDialog=document.querySelector('#product-dialog');
+const cartDialog=document.querySelector('#cart-dialog');
+const cartItemsElement=document.querySelector('#cart-items');
+const cartCheckoutForm=document.querySelector('#cart-checkout-form');
+const cartCountElement=document.querySelector('#cart-count');
+const paymentMethodSelect=cartCheckoutForm.elements.payment_method;
 const hasConnection = Boolean(config.supabaseUrl && config.supabasePublishableKey);
 const supabase = hasConnection ? createClient(config.supabaseUrl, config.supabasePublishableKey) : null;
 let products = [];
@@ -24,6 +29,8 @@ let productGalleryImages=new Map();
 let currentProductPhotos=[];
 let currentProductPhotoIndex=0;
 let photoTouchStartX=null;
+let currentProductId=null;
+let cart=readSavedCart();
 
 const demoProducts = [
   {id:'sample-1',name:'Your first product',category:'Blush',collection:'Snow Ballet',description:'Add your product details in the admin page.',price:14.00,image_url:'',stock_status:'available'},
@@ -33,6 +40,38 @@ const demoProducts = [
 ];
 
 function escapeHTML(value='') { return String(value).replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char])); }
+function readSavedCart(){
+  try{
+    const saved=JSON.parse(localStorage.getItem('lilia-blushie-cart')||'{}');
+    return Object.fromEntries(Object.entries(saved).filter(([id,quantity])=>id&&Number.isInteger(Number(quantity))&&Number(quantity)>0).map(([id,quantity])=>[id,Math.min(99,Number(quantity))]));
+  }catch{return {}}
+}
+function saveCart(){
+  try{localStorage.setItem('lilia-blushie-cart',JSON.stringify(cart))}catch{}
+  renderCart();
+}
+function cartProducts(){
+  return Object.entries(cart).map(([id,quantity])=>({product:products.find(item=>String(item.id)===id),id,quantity})).filter(item=>item.product);
+}
+function renderCart(){
+  const entries=cartProducts();
+  cartCountElement.textContent=String(entries.reduce((total,item)=>total+item.quantity,0));
+  document.querySelector('#cart-empty').hidden=entries.length>0;
+  document.querySelector('#checkout-error').hidden=true;
+  cartItemsElement.innerHTML=entries.map(({product,id,quantity})=>{
+    const isPreorder=product.stock_status==='preorder';
+    const image=product.image_url?`<img src="${escapeHTML(product.image_url)}" alt="">`:'<span class="cart-thumb-placeholder">✿</span>';
+    return `<article class="cart-item"><div class="cart-thumb">${image}</div><div class="cart-item-info"><strong>${escapeHTML(product.name)}</strong><span>${isPreorder?'Pre-order · ':''}${formatPrice(product.price)} each</span>${product.stock_status==='out'||product.stock_status==='unavailable'?'<em>This item is now out of stock.</em>':''}</div><div class="cart-quantity" aria-label="Quantity for ${escapeHTML(product.name)}"><button type="button" data-cart-action="decrease" data-product-id="${escapeHTML(id)}" aria-label="Decrease quantity">−</button><span>${quantity}</span><button type="button" data-cart-action="increase" data-product-id="${escapeHTML(id)}" aria-label="Increase quantity" ${product.stock_status==='out'||product.stock_status==='unavailable'?'disabled':''}>+</button><button class="cart-remove" type="button" data-cart-action="remove" data-product-id="${escapeHTML(id)}" aria-label="Remove ${escapeHTML(product.name)}">×</button></div></article>`;
+  }).join('');
+  const total=entries.reduce((sum,{product,quantity})=>sum+(Number(product.price)||0)*quantity,0);
+  document.querySelector('#cart-total').textContent=formatPrice(total);
+}
+function addToCart(product){
+  if(!product||product.stock_status==='out'||product.stock_status==='unavailable')return;
+  const id=String(product.id);
+  cart[id]=Math.min(99,(Number(cart[id])||0)+1);
+  saveCart();
+}
 function formatPrice(value) {
   try { return new Intl.NumberFormat(undefined,{style:'currency',currency:config.currency||'USD'}).format(Number(value)||0); }
   catch { return `${config.currency||'$'} ${Number(value||0).toFixed(2)}`; }
@@ -73,7 +112,7 @@ async function loadProducts() {
     products = demoProducts;
     productGalleryImages=new Map();
     showNotice('Preview mode: connect Supabase to publish your own products and share stock updates with visitors.', true);
-    renderFilters(); renderProducts(); return;
+    renderFilters(); renderProducts(); renderCart(); return;
   }
   const baseColumns='id,name,category,collection,description,price,compare_at_price,image_url,stock_status,display_order,updated_at';
   let {data,error} = await supabase.from('products').select(`${baseColumns},product_code`).order('display_order').order('name');
@@ -84,7 +123,7 @@ async function loadProducts() {
   }
   if (error) {
     showNotice(`Could not load the menu. ${error.message}`);
-    products=[]; renderFilters(); renderProducts(); return;
+    products=[]; renderFilters(); renderProducts(); renderCart(); return;
   }
   products=data||[];
   let {data:collectionImageData,error:collectionImageError}=await supabase.from('menu_collection_images').select('collection_name,image_url,display_order');
@@ -95,7 +134,7 @@ async function loadProducts() {
   productGalleryImages=new Map();
   if(!galleryError)for(const photo of galleryData||[]){const key=String(photo.product_id);const photos=productGalleryImages.get(key)||[];photos.push(photo);productGalleryImages.set(key,photos)}
   showNotice('');
-  renderFilters(); renderProducts();
+  renderFilters(); renderProducts(); renderCart();
 }
 
 function renderFilters() {
@@ -239,6 +278,7 @@ function renderProducts() {
 
 function openProductDetails(product){
   if(!product)return;
+  currentProductId=String(product.id);
   const extraPhotos=productGalleryImages.get(String(product.id))||[];
   currentProductPhotos=[...(product.image_url?[product.image_url]:[]),...extraPhotos.map(photo=>photo.image_url)];
   currentProductPhotoIndex=0;
@@ -258,6 +298,10 @@ function openProductDetails(product){
   statusElement.textContent=product.stock_status==='available'?'':displayStatus(product.stock_status);
   statusElement.classList.toggle('preorder',product.stock_status==='preorder');
   statusElement.hidden=!statusElement.textContent;
+  const addButton=document.querySelector('#product-dialog-add');
+  const canOrder=product.stock_status!=='out'&&product.stock_status!=='unavailable';
+  addButton.disabled=!canOrder;
+  addButton.textContent=canOrder?(product.stock_status==='preorder'?'Add pre-order to bag':'Add to bag'):'Out of stock';
   productDialog.showModal();
 }
 function renderProductGalleryPhoto(productName='Product'){
@@ -309,6 +353,89 @@ grid.addEventListener('keydown',event=>{
 });
 document.querySelector('.product-dialog-close').addEventListener('click',()=>productDialog.close());
 productDialog.addEventListener('click',event=>{if(event.target===productDialog)productDialog.close()});
+document.querySelector('#product-dialog-add').addEventListener('click',()=>{
+  const product=products.find(item=>String(item.id)===currentProductId);
+  if(!product||product.stock_status==='out'||product.stock_status==='unavailable')return;
+  addToCart(product);
+  productDialog.close();
+  cartDialog.showModal();
+});
+document.querySelector('#cart-toggle').addEventListener('click',()=>{renderCart();cartDialog.showModal()});
+document.querySelector('#cart-close').addEventListener('click',()=>cartDialog.close());
+document.querySelector('#continue-shopping').addEventListener('click',()=>cartDialog.close());
+cartDialog.addEventListener('click',event=>{if(event.target===cartDialog)cartDialog.close()});
+cartItemsElement.addEventListener('click',event=>{
+  const button=event.target.closest('[data-cart-action]');
+  if(!button)return;
+  const id=button.dataset.productId;
+  const action=button.dataset.cartAction;
+  if(action==='remove')delete cart[id];
+  if(action==='decrease'){
+    cart[id]=Number(cart[id])-1;
+    if(cart[id]<=0)delete cart[id];
+  }
+  if(action==='increase'){
+    const product=products.find(item=>String(item.id)===id);
+    if(product&&product.stock_status!=='out'&&product.stock_status!=='unavailable')cart[id]=Math.min(99,(Number(cart[id])||0)+1);
+  }
+  saveCart();
+});
+paymentMethodSelect.addEventListener('change',()=>{
+  const usingABA=paymentMethodSelect.value==='aba';
+  document.querySelector('#payment-hint').textContent=usingABA
+    ?'Send your order first. Pay the confirmed total with the KHQR below after the shop confirms your order.'
+    :'You’ll pay when your order is delivered.';
+  document.querySelector('#aba-payment-panel').hidden=!usingABA;
+});
+cartCheckoutForm.addEventListener('submit',event=>{
+  event.preventDefault();
+  const entries=cartProducts();
+  if(!entries.length){cartDialog.close();return}
+  if(!hasConnection){
+    cartDialog.close();
+    showNotice('Ordering is unavailable in preview mode. Connect the live product catalog first.',true);
+    return;
+  }
+  const unavailable=entries.filter(({product})=>product.stock_status==='out'||product.stock_status==='unavailable');
+  if(unavailable.length){
+    renderCart();
+    const error=document.querySelector('#checkout-error');
+    error.textContent='Please remove out-of-stock items before continuing.';
+    error.hidden=false;
+    return;
+  }
+  const fields=new FormData(cartCheckoutForm);
+  const isABA=fields.get('payment_method')==='aba';
+  const total=entries.reduce((sum,{product,quantity})=>sum+(Number(product.price)||0)*quantity,0);
+  const lines=entries.map(({product,quantity})=>`• ${product.name}${product.stock_status==='preorder'?' [PRE-ORDER]':''} × ${quantity} — ${formatPrice((Number(product.price)||0)*quantity)}`);
+  const message=[
+    `Hello ${config.shopName||'Lilia Blushie'}! I’d like to place an order:`,
+    '',
+    `Payment: ${isABA?'ABA KHQR — I will pay after you confirm availability and the delivery total':'Cash on delivery'}`,
+    '',
+    'Items:',
+    ...lines,
+    `Item total: ${formatPrice(total)}`,
+    '',
+    'I will send my name, phone number, and delivery location here.',
+    ...(isABA?['I will send payment confirmation here after paying.']:[]),
+    'Please confirm availability and the final total including delivery.'
+  ].join('\n');
+  if(message.length>3500){
+    const error=document.querySelector('#checkout-error');
+    error.textContent='This order message is too long for Telegram. Please place two smaller orders.';
+    error.hidden=false;
+    return;
+  }
+  const username=String(config.telegramUsername||'').replace(/^@/,'').trim();
+  if(!username){
+    const error=document.querySelector('#checkout-error');
+    error.textContent='The shop Telegram contact is not configured yet.';
+    error.hidden=false;
+    return;
+  }
+  window.location.assign(`https://t.me/${encodeURIComponent(username)}?text=${encodeURIComponent(message)}`);
+});
 
 document.querySelector('[data-show-collections]').addEventListener('click',()=>document.querySelector('#collection-showcase [data-showcase-collection="all"]')?.click());
 function setSearchOpen(open){
