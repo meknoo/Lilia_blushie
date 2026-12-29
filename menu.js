@@ -92,7 +92,7 @@ function renderCart(){
   cartItemsElement.innerHTML=entries.map(({product,id,quantity})=>{
     const isPreorder=product.stock_status==='preorder';
     const image=product.image_url?`<img src="${escapeHTML(product.image_url)}" alt="">`:'<span class="cart-thumb-placeholder">✿</span>';
-    return `<article class="cart-item"><div class="cart-thumb">${image}</div><div class="cart-item-info"><strong>${escapeHTML(product.name)}</strong><span>${isPreorder?'Pre-order · ':''}${formatPrice(product.price)} each</span>${product.stock_status==='out'||product.stock_status==='unavailable'?'<em>This item is now out of stock.</em>':''}</div><div class="cart-quantity" aria-label="Quantity for ${escapeHTML(product.name)}"><button type="button" data-cart-action="decrease" data-product-id="${escapeHTML(id)}" aria-label="Decrease quantity">−</button><span>${quantity}</span><button type="button" data-cart-action="increase" data-product-id="${escapeHTML(id)}" aria-label="Increase quantity" ${product.stock_status==='out'||product.stock_status==='unavailable'?'disabled':''}>+</button><button class="cart-remove" type="button" data-cart-action="remove" data-product-id="${escapeHTML(id)}" aria-label="Remove ${escapeHTML(product.name)}">×</button></div></article>`;
+    return `<article class="cart-item"><div class="cart-thumb">${image}</div><div class="cart-item-info"><strong>${escapeHTML(product.name)}</strong><span>${isPreorder?'Pre-order · ':''}${formatPrice(product.price)} each</span>${!isOrderable(product)?'<em>' + (product.stock_status==='restocking'?'Restocking Soon':'This item is now out of stock.') + '</em>':''}</div><div class="cart-quantity" aria-label="Quantity for ${escapeHTML(product.name)}"><button type="button" data-cart-action="decrease" data-product-id="${escapeHTML(id)}" aria-label="Decrease quantity">−</button><span>${quantity}</span><button type="button" data-cart-action="increase" data-product-id="${escapeHTML(id)}" aria-label="Increase quantity" ${!isOrderable(product)?'disabled':''}>+</button><button class="cart-remove" type="button" data-cart-action="remove" data-product-id="${escapeHTML(id)}" aria-label="Remove ${escapeHTML(product.name)}">×</button></div></article>`;
   }).join('');
   const total=entries.reduce((sum,{product,quantity})=>sum+(Number(product.price)||0)*quantity,0);
   document.querySelector('#cart-subtotal').textContent=formatPrice(total);
@@ -101,7 +101,7 @@ function renderCart(){
   document.querySelector('#cart-total').textContent=formatPrice(total+deliveryFee);
 }
 function addToCart(product){
-  if(!product||product.stock_status==='out'||product.stock_status==='unavailable')return;
+  if(!product||!isOrderable(product))return;
   const id=String(product.id);
   cart[id]=Math.min(99,(Number(cart[id])||0)+1);
   saveCart();
@@ -110,7 +110,8 @@ function formatPrice(value) {
   try { return new Intl.NumberFormat(undefined,{style:'currency',currency:config.currency||'USD'}).format(Number(value)||0); }
   catch { return `${config.currency||'$'} ${Number(value||0).toFixed(2)}`; }
 }
-function displayStatus(status) { return status === 'out' ? 'Out of stock' : status === 'preorder' ? 'Available for pre-order — place your order now.' : 'Unavailable'; }
+function isOrderable(product) { return !!product && ['available','preorder'].includes(product.stock_status); }
+function displayStatus(status) { return status === 'restocking' ? 'Restocking Soon' : status === 'out' ? 'Out of stock' : status === 'preorder' ? 'Available for pre-order — place your order now.' : 'Unavailable'; }
 function brandMarkup(name) {
   const words=(name||'GOOD THINGS').trim().split(/\s+/);
   const first=words.shift()||'GOOD';
@@ -283,7 +284,7 @@ function renderProducts() {
   const renderCard=p=>{
       const index=photoIndex++;
       const pic=p.image_url?`<img src="${escapeHTML(p.image_url)}" alt="${escapeHTML(p.name)}" loading="lazy">`:`<div class="photo-placeholder ${['','alt','third'][index%3]}">${['✳','G','+'][index%3]}</div>`;
-      const isUnavailable=p.stock_status==='out'||p.stock_status==='unavailable';
+      const isUnavailable=!isOrderable(p);
       const preorder=p.stock_status==='preorder';
       const salePrice=Number(p.price)||0;
       const originalPrice=Number(p.compare_at_price)||0;
@@ -331,11 +332,12 @@ function openProductDetails(product){
   const statusElement=document.querySelector('#product-dialog-status');
   statusElement.textContent=product.stock_status==='available'?'':displayStatus(product.stock_status);
   statusElement.classList.toggle('preorder',product.stock_status==='preorder');
+  statusElement.classList.toggle('restocking',product.stock_status==='restocking');
   statusElement.hidden=!statusElement.textContent;
   const addButton=document.querySelector('#product-dialog-add');
-  const canOrder=product.stock_status!=='out'&&product.stock_status!=='unavailable';
+  const canOrder=isOrderable(product);
   addButton.disabled=!canOrder;
-  addButton.textContent=canOrder?(product.stock_status==='preorder'?'Add pre-order to bag':'Add to bag'):'Out of stock';
+  addButton.textContent=canOrder?(product.stock_status==='preorder'?'Add pre-order to bag':'Add to bag'):(product.stock_status==='restocking'?'Restocking Soon':'Out of stock');
   productDialog.showModal();
 }
 function renderProductGalleryPhoto(productName='Product'){
@@ -389,7 +391,7 @@ document.querySelector('.product-dialog-close').addEventListener('click',()=>pro
 productDialog.addEventListener('click',event=>{if(event.target===productDialog)productDialog.close()});
 document.querySelector('#product-dialog-add').addEventListener('click',()=>{
   const product=products.find(item=>String(item.id)===currentProductId);
-  if(!product||product.stock_status==='out'||product.stock_status==='unavailable')return;
+  if(!product||!isOrderable(product))return;
   addToCart(product);
   productDialog.close();
   cartDialog.showModal();
@@ -410,7 +412,7 @@ cartItemsElement.addEventListener('click',event=>{
   }
   if(action==='increase'){
     const product=products.find(item=>String(item.id)===id);
-    if(product&&product.stock_status!=='out'&&product.stock_status!=='unavailable')cart[id]=Math.min(99,(Number(cart[id])||0)+1);
+    if(product&&isOrderable(product))cart[id]=Math.min(99,(Number(cart[id])||0)+1);
   }
   saveCart();
 });
@@ -433,11 +435,11 @@ cartCheckoutForm.addEventListener('submit',event=>{
     showNotice('Ordering is unavailable in preview mode. Connect the live product catalog first.',true);
     return;
   }
-  const unavailable=entries.filter(({product})=>product.stock_status==='out'||product.stock_status==='unavailable');
+  const unavailable=entries.filter(({product})=>!isOrderable(product));
   if(unavailable.length){
     renderCart();
     const error=document.querySelector('#checkout-error');
-    error.textContent='Please remove out-of-stock items before continuing.';
+    error.textContent='Please remove unavailable or restocking items before continuing.';
     error.hidden=false;
     return;
   }

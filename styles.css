@@ -413,3 +413,5 @@ main{width:100%;min-width:0;margin-inline:auto}
 @media(max-width:600px){
   #product-dialog-add{display:block;width:100%;min-height:52px;margin-top:18px;padding:14px 18px;font-size:11px;letter-spacing:.12em}
 }
+
+.product-dialog-status.restocking{padding:12px 14px;border-radius:10px;background:#f9e7eb;color:#824b59;font:600 14px/1.4 var(--sans);letter-spacing:0;text-transform:none}
