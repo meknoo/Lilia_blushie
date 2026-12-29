@@ -415,3 +415,7 @@ main{width:100%;min-width:0;margin-inline:auto}
 }
 
 .product-dialog-status.restocking{padding:12px 14px;border-radius:10px;background:#f9e7eb;color:#824b59;font:600 14px/1.4 var(--sans);letter-spacing:0;text-transform:none}
+
+.bag-feedback{position:fixed;right:20px;bottom:20px;z-index:45;max-width:min(360px,calc(100vw - 40px));padding:12px 18px;border-radius:999px;background:#824b59;color:#fff;box-shadow:0 5px 20px #49383b33;font:600 14px/1.4 var(--sans);opacity:0;pointer-events:none;transition:opacity .18s ease}
+.bag-feedback.visible{opacity:1}
+@media(prefers-reduced-motion:reduce){.bag-feedback{transition:none}}

@@ -106,6 +106,17 @@ function addToCart(product){
   cart[id]=Math.min(99,(Number(cart[id])||0)+1);
   saveCart();
 }
+let bagFeedbackTimer;
+function showBagFeedback(productName){
+  const feedback=document.querySelector('#bag-feedback');
+  clearTimeout(bagFeedbackTimer);
+  feedback.textContent=productName+' added to bag.';
+  feedback.classList.add('visible');
+  bagFeedbackTimer=setTimeout(()=>{
+    feedback.classList.remove('visible');
+    feedback.textContent='';
+  },2800);
+}
 function formatPrice(value) {
   try { return new Intl.NumberFormat(undefined,{style:'currency',currency:config.currency||'USD'}).format(Number(value)||0); }
   catch { return `${config.currency||'$'} ${Number(value||0).toFixed(2)}`; }
@@ -394,7 +405,7 @@ document.querySelector('#product-dialog-add').addEventListener('click',()=>{
   if(!product||!isOrderable(product))return;
   addToCart(product);
   productDialog.close();
-  cartDialog.showModal();
+  showBagFeedback(product.name);
 });
 document.querySelector('#cart-toggle').addEventListener('click',()=>{renderCart();cartDialog.showModal()});
 document.querySelector('#cart-close').addEventListener('click',()=>cartDialog.close());
